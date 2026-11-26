@@ -132,7 +132,7 @@ class NotificationService {
       final authToken = installationAuthToken;
       final activeDio = client ?? _dio ?? Dio(
         BaseOptions(
-          baseUrl: baseUrl ?? 'https://fincalc-pro.vercel.app',
+          baseUrl: baseUrl ?? 'https://backend-ten-livid-14.vercel.app',
           connectTimeout: const Duration(seconds: 10),
           receiveTimeout: const Duration(seconds: 10),
         ),
