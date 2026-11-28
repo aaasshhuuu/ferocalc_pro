@@ -1,7 +1,6 @@
 class RouteNames {
   static const String splash = 'splash';
   static const String onboarding = 'onboarding';
-  static const String login = 'login';
   static const String home = 'home';
   static const String calculators = 'calculators';
   static const String compare = 'compare';
@@ -12,4 +11,27 @@ class RouteNames {
   static const String bankDetail = 'bankDetail';
   static const String calculatorDetail = 'calculatorDetail';
   static const String comparisonDashboard = 'comparisonDashboard';
+  static const String amortizationSchedule = 'amortizationSchedule';
+  static const String history = 'history';
+  static const String historyDetail = 'historyDetail';
+  static const String twoBankCompare = 'twoBankCompare';
+  static const String financialManagementDetail = 'financialManagementDetail';
+  static const String financialLiteracyHub = 'financialLiteracyHub';
+  static const String financialLiteracyDetail = 'financialLiteracyDetail';
+  static const String notifications = 'notifications';
+  static const String ssySchedule = 'ssySchedule';
+  static const String adminDashboard = 'adminDashboard';
+  static const String adminQueue = 'adminQueue';
+  static const String adminLogin = 'adminLogin';
+  static const String adminAccessDenied = 'adminAccessDenied';
+  static const String adminCandidateReview = 'adminCandidateReview';
+  static const String dataTrustCenter = 'dataTrustCenter';
+  static const String smartFdDiscovery = 'smartFdDiscovery';
+  static const String advancedFdCompare = 'advancedFdCompare';
+  static const String favoriteBanks = 'favoriteBanks';
+  static const String notificationSettings = 'notificationSettings';
+  static const String financialInsights = 'financialInsights';
+  static const String terms = 'terms';
+  static const String financialDisclaimer = 'financialDisclaimer';
+  static const String adDisclosure = 'adDisclosure';
 }

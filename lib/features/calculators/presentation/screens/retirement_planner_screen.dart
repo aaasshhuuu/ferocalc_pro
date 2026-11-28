@@ -1,13 +1,15 @@
-import 'package:flutter/material.dart';
-import 'package:share_plus/share_plus.dart';
-import 'dart:math';
-import 'package:intl/intl.dart';
 import 'package:fincalc_pro/core/utils/financial_math.dart';
-
+import 'package:fincalc_pro/core/widgets/calculator_purpose_card.dart';
+import 'package:fincalc_pro/core/widgets/custom_app_bar.dart';
 import 'package:fincalc_pro/core/widgets/glassmorphic_card.dart';
+import 'package:fincalc_pro/core/widgets/gradient_button.dart';
 import 'package:fincalc_pro/core/widgets/input_slider_field.dart';
 import 'package:fincalc_pro/core/widgets/result_display_card.dart';
-import 'package:fincalc_pro/core/widgets/custom_app_bar.dart';
+import 'package:fincalc_pro/features/history/presentation/helper/calculation_history_saver.dart';
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+import '../../../../core/utils/calculator_share_helper.dart';
 import '../../../../core/utils/responsive.dart';
 
 class RetirementPlannerScreen extends StatefulWidget {
@@ -20,11 +22,11 @@ class RetirementPlannerScreen extends StatefulWidget {
 class _RetirementPlannerScreenState extends State<RetirementPlannerScreen> {
   double _currentAge = 30;
   double _retirementAge = 60;
-  double _lifeExpectancy = 85;
+  final double _lifeExpectancy = 85;
   double _monthlyExpense = 50000;
   double _inflationRate = 6.0;
   double _preRetirementReturn = 12.0;
-  double _postRetirementReturn = 7.0;
+  final double _postRetirementReturn = 7.0;
 
   double _corpusNeeded = 0;
   double _monthlySipNeeded = 0;
@@ -57,24 +59,72 @@ class _RetirementPlannerScreenState extends State<RetirementPlannerScreen> {
     setState(() {});
   }
 
+  void _calculateAndSave() {
+    _calculateRetirement();
+    CalculationHistorySaver.save(
+      context: context,
+      calculatorId: 'retirement_planner',
+      calculatorName: 'Retirement Planner',
+      inputs: _getInputs(),
+      results: _getResults(),
+      primaryResultLabel: 'Corpus Needed at Retirement',
+      primaryResultValue: _currencyFormat.format(_corpusNeeded),
+      category: 'Planning',
+    );
+  }
+
+
+  Map<String, String> _getInputs() => {
+    'Current Age': '${_currentAge.toInt()} Years',
+    'Retirement Age': '${_retirementAge.toInt()} Years',
+    'Life Expectancy': '${_lifeExpectancy.toInt()} Years',
+    'Current Monthly Expense': _currencyFormat.format(_monthlyExpense),
+    'Expected Inflation': '${_inflationRate.toStringAsFixed(1)}%',
+    'Pre-retirement Return': '${_preRetirementReturn.toStringAsFixed(1)}%',
+    'Post-retirement Return': '${_postRetirementReturn.toStringAsFixed(1)}%',
+  };
+
+  Map<String, String> _getResults() => {
+    'Retirement Corpus Needed': _currencyFormat.format(_corpusNeeded),
+    'Monthly SIP Needed': _currencyFormat.format(_monthlySipNeeded),
+  };
 
   void _shareResult(BuildContext context) {
-    // Use share_plus to share the calculation result text
-    final resultText = 'Check out my calculation on FeroCalc!';
-    // For now show a snackbar since share_plus may not work on web
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: const Text('Result shared!'), backgroundColor: const Color(0xFF10B981)),
+    CalculatorShareHelper.shareText(
+      context: context,
+      title: 'Retirement Planner',
+      inputs: _getInputs(),
+      results: _getResults(),
     );
   }
 
   void _exportPdf(BuildContext context) {
-    _shareResult(context);
+    CalculatorShareHelper.exportPdf(
+      context: context,
+      title: 'Retirement Planner',
+      inputs: _getInputs(),
+      results: _getResults(),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: CustomAppBar(title: 'Retirement Planner', actions: [IconButton(icon: const Icon(Icons.share, color: Colors.white), onPressed: () => _shareResult(context)), SizedBox(width: 16)]),
+      appBar: CustomAppBar(
+        title: 'Retirement Planner',
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.picture_as_pdf, color: Colors.white),
+            onPressed: () => _exportPdf(context),
+          ),
+          const SizedBox(width: 16),
+          IconButton(
+            icon: const Icon(Icons.share, color: Colors.white),
+            onPressed: () => _shareResult(context),
+          ),
+          const SizedBox(width: 16),
+        ],
+      ),
       body: Center(
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: Responsive.maxContentWidth(context)),
@@ -112,6 +162,12 @@ class _RetirementPlannerScreenState extends State<RetirementPlannerScreen> {
                 ],
               ),
             ),
+            const SizedBox(height: 16),
+            GradientButton(
+              key: const ValueKey('calculate_button'),
+              text: 'Calculate',
+              onPressed: _calculateAndSave,
+            ),
             const SizedBox(height: 24),
             ResultDisplayCard(
               mainLabel: 'Corpus Needed at Retirement',
@@ -120,6 +176,9 @@ class _RetirementPlannerScreenState extends State<RetirementPlannerScreen> {
                 SubResult(label: 'Monthly SIP Needed Now', value: _currencyFormat.format(_monthlySipNeeded)),
               ],
             ),
+            const SizedBox(height: 24),
+            const CalculatorPurposeCard(calculatorId: 'retirement'),
+            const SizedBox(height: 24),
           ],
         ),
       ),

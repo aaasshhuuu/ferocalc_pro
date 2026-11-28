@@ -18,10 +18,12 @@ abstract class RateDataSource {
 
   /// Fetch top-ranked rates for display on the home screen.
   /// [customerType] defaults to REGULAR if null.
+  /// [isCallable] defaults to true (callable only) if omitted.
   Future<List<VerifiedFdRate>> fetchTopVerifiedRates({
     int? tenureDays,
     String? customerType,
     int limit,
+    bool? isCallable,
   });
 
   /// Fetch all rates, optionally filtered.
@@ -30,6 +32,7 @@ abstract class RateDataSource {
     int? tenureDays,
     double? depositAmount,
     String? bankId,
+    bool? isCallable,
   });
 
   /// Whether this source is currently available (e.g., network/DB reachable).
@@ -46,17 +49,17 @@ abstract class RateDataSource {
 // ============================================================
 
 class VerifiedSupabaseRateDataSource implements RateDataSource {
-  final String baseUrl;
 
   // Internal Dio import kept minimal — use the existing ApiClient
-  const VerifiedSupabaseRateDataSource({required this.baseUrl});
+  const VerifiedSupabaseRateDataSource({this.baseUrl});
+  final String? baseUrl;
 
   @override
   bool get isVerified => true;
 
   @override
   Future<bool> isAvailable() async {
-    return VerifiedRateService.isBackendAvailable();
+    return VerifiedRateService.isBackendAvailable(baseUrl: baseUrl);
   }
 
   @override
@@ -64,14 +67,21 @@ class VerifiedSupabaseRateDataSource implements RateDataSource {
     int? tenureDays,
     String? customerType,
     int limit = 10,
+    bool? isCallable = true,
   }) async {
-    // Delegates to the concrete HTTP service.
+    // Delegates to the concrete HTTP service with proper baseUrl propagation.
     // VerifiedRateService handles Dio calls and graceful error fallback.
-    return VerifiedRateService.fetchTopVerified(
-      tenureDays: tenureDays,
-      customerType: customerType ?? 'REGULAR',
-      limit: limit,
-    );
+    try {
+      return await VerifiedRateService.fetchTopVerified(
+        tenureDays: tenureDays,
+        customerType: customerType ?? 'REGULAR',
+        limit: limit,
+        isCallable: isCallable,
+        baseUrl: baseUrl,
+      );
+    } catch (_) {
+      return [];
+    }
   }
 
   @override
@@ -80,12 +90,15 @@ class VerifiedSupabaseRateDataSource implements RateDataSource {
     int? tenureDays,
     double? depositAmount,
     String? bankId,
+    bool? isCallable = true,
   }) async {
     return VerifiedRateService.fetchAll(
       customerType: customerType,
       tenureDays: tenureDays,
       depositAmount: depositAmount,
       bankId: bankId,
+      isCallable: isCallable,
+      baseUrl: baseUrl,
     );
   }
 }
@@ -111,6 +124,7 @@ class LegacyJsonRateDataSource implements RateDataSource {
     int? tenureDays,
     String? customerType,
     int limit = 10,
+    bool? isCallable = true,
   }) async {
     // Legacy source does not produce VerifiedFdRate objects.
     // Return empty — caller will fall back to legacy BankInfo display.
@@ -123,6 +137,7 @@ class LegacyJsonRateDataSource implements RateDataSource {
     int? tenureDays,
     double? depositAmount,
     String? bankId,
+    bool? isCallable = true,
   }) async {
     return VerifiedRatesResponse(
       rates: [],
@@ -144,7 +159,7 @@ class LegacyJsonRateDataSource implements RateDataSource {
 // ============================================================
 
 class RateDataSourceRegistry {
-  static const _defaultBaseUrl = 'https://backend-ten-livid-14.vercel.app';
+  static const _defaultBaseUrl = 'https://backend-ten-livid-14.vercel.app/api';
   static const String _configuredBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
     defaultValue: _defaultBaseUrl,
@@ -156,7 +171,7 @@ class RateDataSourceRegistry {
   ///
   /// Callers must use the sources SEPARATELY and label data accordingly.
   static List<RateDataSource> all() {
-    final baseUrl = _configuredBaseUrl.replaceAll('/api', '');
+    final baseUrl = VerifiedRateService.normalizeApiBaseUrl(_configuredBaseUrl);
     return [
       VerifiedSupabaseRateDataSource(baseUrl: baseUrl),
       const LegacyJsonRateDataSource(),
