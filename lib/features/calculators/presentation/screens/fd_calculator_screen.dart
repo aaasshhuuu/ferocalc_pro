@@ -14,6 +14,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../../core/services/ad_service.dart';
 import '../../../../core/utils/calculator_share_helper.dart';
 import '../../../../core/utils/responsive.dart';
 
@@ -409,7 +410,10 @@ class _FdCalculatorScreenState extends State<FdCalculatorScreen> with SingleTick
             GradientButton(
               key: const ValueKey('calculate_button'),
               text: 'Calculate',
-              onPressed: _calculateAndSave,
+              onPressed: () {
+                _calculateAndSave();
+                AdService.instance.showInterstitialIfEligible(onComplete: () {});
+              },
             ),
             const SizedBox(height: 24),
             FadeTransition(

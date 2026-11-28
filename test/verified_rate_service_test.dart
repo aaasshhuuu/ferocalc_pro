@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:fincalc_pro/core/models/bank.dart';
 import 'package:fincalc_pro/core/services/rate_data_source.dart';
 import 'package:fincalc_pro/core/services/verified_rate_service.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -370,6 +371,86 @@ void main() {
       expect(requestedPath, 'https://staging.custom.domain/api/verified-rates/banks');
 
       VerifiedRateService.setDioForTesting(null);
+    });
+  });
+
+  group('VerifiedRateService — Bank Types & isCallable=all Parameters', () {
+    test('fetchBanks accurately parses PUBLIC, PRIVATE, SMALL_FINANCE, FOREIGN, COOPERATIVE, PAYMENT', () async {
+      final testDio = Dio();
+      VerifiedRateService.setDioForTesting(testDio);
+      addTearDown(() => VerifiedRateService.setDioForTesting(null));
+
+      testDio.interceptors.add(
+        MockDioInterceptor(
+          responseHandler: (options) => Response<dynamic>(
+            requestOptions: options,
+            statusCode: 200,
+            data: {
+              'status': 'ok',
+              'data': [
+                {'id': 'b1', 'name': 'State Bank of India', 'short_name': 'SBI', 'type': 'PUBLIC', 'official_website': 'https://sbi.co.in'},
+                {'id': 'b2', 'name': 'HDFC Bank', 'short_name': 'HDFC', 'type': 'PRIVATE', 'official_website': 'https://hdfcbank.com'},
+                {'id': 'b3', 'name': 'Unity Small Finance Bank', 'short_name': 'UNITY_SFB', 'type': 'SMALL_FINANCE', 'official_website': 'https://theunitybank.com'},
+                {'id': 'b4', 'name': 'Standard Chartered', 'short_name': 'SCB', 'type': 'FOREIGN'},
+                {'id': 'b5', 'name': 'Cosmos Cooperative Bank', 'short_name': 'COSMOS', 'type': 'COOPERATIVE'},
+                {'id': 'b6', 'name': 'India Post Payments Bank', 'short_name': 'IPPB', 'type': 'PAYMENT'},
+              ],
+            },
+          ),
+        ),
+      );
+
+      final banks = await VerifiedRateService.fetchBanks(baseUrl: 'https://staging.test.com/api');
+      expect(banks.length, 6);
+      expect(banks[0].type, BankType.public);
+      expect(banks[1].type, BankType.private);
+      expect(banks[2].type, BankType.smallFinance);
+      expect(banks[3].type, BankType.foreign);
+      expect(banks[4].type, BankType.cooperativeBank);
+      expect(banks[5].type, BankType.paymentBank);
+    });
+
+    test('fetchAll and fetchByBank send isCallable=all when isCallable is null', () async {
+      final testDio = Dio();
+      VerifiedRateService.setDioForTesting(testDio);
+      addTearDown(() => VerifiedRateService.setDioForTesting(null));
+
+      final capturedParams = <String, Map<String, dynamic>>{};
+      testDio.interceptors.add(
+        MockDioInterceptor(
+          responseHandler: (options) {
+            capturedParams[options.path] = Map<String, dynamic>.from(options.queryParameters);
+            return Response<dynamic>(
+              requestOptions: options,
+              statusCode: 200,
+              data: {
+                'status': 'ok',
+                'data': <Map<String, dynamic>>[],
+                'meta': {'source': 'verified'},
+              },
+            );
+          },
+        ),
+      );
+
+      await VerifiedRateService.fetchAll(
+        isCallable: null,
+        baseUrl: 'https://staging.test.com/api',
+      );
+      expect(
+        capturedParams['https://staging.test.com/api/verified-rates']?['isCallable'],
+        'all',
+      );
+
+      await VerifiedRateService.fetchByBank(
+        'bank-unity-123',
+        isCallable: null,
+        baseUrl: 'https://staging.test.com/api',
+      );
+      expect(
+        capturedParams['https://staging.test.com/api/verified-rates/bank/bank-unity-123']?['isCallable'],
+        'all',
+      );
     });
   });
 }

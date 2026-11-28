@@ -174,7 +174,8 @@ void main() {
       expect(find.text('Regular'), findsOneWidget);
       expect(find.text('Senior'), findsOneWidget);
       expect(find.textContaining('FD Interest Rates'), findsOneWidget);
-      expect(find.text('Official bank rates are being verified and will be available in a future update.'), findsOneWidget);
+      expect(find.text('Official bank rates are being verified and will be available in a future update.'), findsNothing);
+      expect(find.text('6.80% p.a.'), findsWidgets);
     });
 
     testWidgets('Swap button swaps Bank A and Bank B correctly', (tester) async {
@@ -201,7 +202,7 @@ void main() {
       expect(find.text('HDFC Bank'), findsWidgets);
     });
 
-    testWidgets('Customer category toggle switches between Regular and Senior citizen while keeping rates launch-safe', (tester) async {
+    testWidgets('Customer category toggle switches between Regular and Senior citizen rates', (tester) async {
       await tester.pumpWidget(
         buildTestScreen(
           initialBankAId: 'state_bank_of_india',
@@ -210,17 +211,17 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Initially Regular: unverified rates (e.g. 6.80% p.a.) MUST NOT appear
-      expect(find.text('6.80% p.a.'), findsNothing);
-      expect(find.text('Official bank rates are being verified and will be available in a future update.'), findsOneWidget);
+      // Initially Regular: 6.80% p.a. is displayed
+      expect(find.text('6.80% p.a.'), findsWidgets);
+      expect(find.textContaining('Regular Customer'), findsOneWidget);
 
       // Toggle to Senior
       await tester.tap(find.text('Senior'));
       await tester.pumpAndSettle();
 
-      // Senior: unverified rates (e.g. 7.30% p.a.) MUST NOT appear
-      expect(find.text('7.30% p.a.'), findsNothing);
-      expect(find.text('Official bank rates are being verified and will be available in a future update.'), findsOneWidget);
+      // Senior: 7.30% p.a. is displayed
+      expect(find.text('7.30% p.a.'), findsWidgets);
+      expect(find.text('FD Interest Rates (Senior Citizen)'), findsOneWidget);
     });
 
     testWidgets('Same-bank prevention: Opposite bank is disabled in picker', (tester) async {

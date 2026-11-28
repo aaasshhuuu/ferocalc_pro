@@ -7,10 +7,9 @@ class RateDisplayConfig {
   /// Flag controlling whether live bank rate tables, cards, and comparison lists
   /// are rendered in the application.
   ///
-  /// Set to `false` for Version 1.0.0 launch-safe production release.
-  /// Rate displays will be re-enabled once the Supabase staging-to-production
-  /// promotion pipeline completes official attestation.
-  static const bool isLiveRateDisplayEnabled = false;
+  /// Set to `true` after Supabase staging-to-production promotion pipeline
+  /// attestation completes across the active bank catalog.
+  static const bool isLiveRateDisplayEnabled = true;
 
   /// Canonical user-facing notice required for all unverified rate displays.
   static const String verificationPendingMessage =

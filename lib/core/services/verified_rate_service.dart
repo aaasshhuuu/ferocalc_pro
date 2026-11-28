@@ -151,7 +151,7 @@ class VerifiedRateService {
         if (daysCal != null) 'daysCal': daysCal,
         if (depositAmount != null) 'depositAmount': depositAmount,
         if (bankId != null) 'bankId': bankId,
-        if (isCallable != null) 'isCallable': isCallable,
+        'isCallable': isCallable ?? 'all',
       };
 
       final response = await _dio.get<dynamic>(url, queryParameters: params);
@@ -218,7 +218,7 @@ class VerifiedRateService {
     try {
       final params = <String, dynamic>{
         if (customerType != null) 'customerType': customerType,
-        if (isCallable != null) 'isCallable': isCallable,
+        'isCallable': isCallable ?? 'all',
       };
 
       final response = await _dio.get<dynamic>(
@@ -353,6 +353,37 @@ class VerifiedRateService {
   // Pilot Bank Registry — uses /api/verified-rates/banks
   // ============================================================
 
+  /// Parses backend `type` field (`PUBLIC`, `PRIVATE`, `SMALL_FINANCE`, etc.)
+  /// into the canonical [BankType] enum.
+  static BankType parseBankType(String? rawType) {
+    final normalized = (rawType ?? '').trim().toUpperCase().replaceAll(RegExp(r'[\s-]+'), '_');
+    switch (normalized) {
+      case 'PUBLIC':
+      case 'PUBLIC_SECTOR':
+      case 'PSU':
+        return BankType.public;
+      case 'PRIVATE':
+      case 'PRIVATE_SECTOR':
+        return BankType.private;
+      case 'SMALL_FINANCE':
+      case 'SMALLFINANCE':
+      case 'SFB':
+        return BankType.smallFinance;
+      case 'FOREIGN':
+        return BankType.foreign;
+      case 'COOPERATIVE':
+      case 'COOPERATIVE_BANK':
+      case 'COOPERATIVEBANK':
+        return BankType.cooperativeBank;
+      case 'PAYMENT':
+      case 'PAYMENT_BANK':
+      case 'PAYMENTBANK':
+        return BankType.paymentBank;
+      default:
+        return BankType.private;
+    }
+  }
+
   /// Fetch the list of active banks from the verified rates registry.
   static Future<List<Bank>> fetchBanks({String? baseUrl}) async {
     final url = buildEndpointUrl('verified-rates/banks', baseUrl);
@@ -368,7 +399,7 @@ class VerifiedRateService {
             id: map['id']?.toString() ?? '',
             name: map['name']?.toString() ?? '',
             shortName: map['short_name']?.toString() ?? map['name']?.toString() ?? '',
-            type: BankType.private,
+            type: parseBankType(map['type']?.toString()),
             status: BankStatus.active,
             officialWebsite: map['official_website']?.toString(),
           );
@@ -396,7 +427,7 @@ class VerifiedRateService {
     try {
       final params = <String, dynamic>{
         if (customerType != null) 'customerType': customerType,
-        if (isCallable != null) 'isCallable': isCallable,
+        'isCallable': isCallable ?? 'all',
       };
 
       final response = await _dio.get<dynamic>(url, queryParameters: params);

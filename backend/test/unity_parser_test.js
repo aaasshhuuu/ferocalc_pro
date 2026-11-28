@@ -23,6 +23,8 @@ const { CandidateValidator } = require('../validators/candidate_validator');
 const { AnomalyDetector } = require('../validators/anomaly_detector');
 const { BaseCollector } = require('../collectors/base_collector');
 const { CandidateRate } = require('../parsers/base_parser');
+const { CandidateStagingService } = require('../staging/candidate_staging_service');
+const { RateDiffEngine, DIFF_TYPES } = require('../promotion/rate_diff_engine');
 
 const UNITY_OFFICIAL_FIXTURE_TOKENS = [
   'Unity Small Finance Bank Limited (CIN: U65990DL2021PLC385568)',
@@ -362,6 +364,109 @@ async function main() {
     assert.strictEqual(src.sourceType, 'PDF');
     assert.strictEqual(src.sourceUrl, 'https://unity.bank.in/docs/policies/website-disclosure-effective-02-july-2026.pdf');
     assert.strictEqual(src.landingPageUrl, 'https://unity.bank.in/personal-banking/deposits/fixed-deposit');
+  });
+
+  // Group 5: Calendar Bound Validation & Staging Persistence (All 40 Slabs)
+  console.log('\nGroup 5: Calendar Bound Ordering & Staging Persistence...');
+
+  runTest('15. Mixed-domain CALENDAR upper bounds satisfy symbolic lower <= upper', () => {
+    const mixedCases = [
+      {
+        label: '> 6 Months - 201 Days',
+        expected: { minYears: 0, minMonths: 6, minDaysCal: 1, maxYears: 0, maxMonths: 6, maxDaysCal: 17 },
+      },
+      {
+        label: '>12 Months 1 Day - 500 Days',
+        expected: { minYears: 1, minMonths: 0, minDaysCal: 2, maxYears: 1, maxMonths: 4, maxDaysCal: 11 },
+      },
+      {
+        label: '> 18 Months - 700 Days',
+        expected: { minYears: 1, minMonths: 6, minDaysCal: 1, maxYears: 1, maxMonths: 10, maxDaysCal: 28 },
+      },
+    ];
+
+    for (const tc of mixedCases) {
+      const parsed = parseUnityTenure(tc.label);
+      assert.strictEqual(parsed.isValid, true, `${tc.label} should be valid`);
+      assert.strictEqual(parsed.tenureDomain, 'CALENDAR');
+      assert.strictEqual(parsed.minYears, tc.expected.minYears);
+      assert.strictEqual(parsed.minMonths, tc.expected.minMonths);
+      assert.strictEqual(parsed.minDaysCal, tc.expected.minDaysCal);
+      assert.strictEqual(parsed.maxYears, tc.expected.maxYears);
+      assert.strictEqual(parsed.maxMonths, tc.expected.maxMonths);
+      assert.strictEqual(parsed.maxDaysCal, tc.expected.maxDaysCal);
+
+      const minTotalMonths = parsed.minYears * 12 + parsed.minMonths;
+      const maxTotalMonths = parsed.maxYears * 12 + parsed.maxMonths;
+      assert.ok(
+        minTotalMonths < maxTotalMonths || (minTotalMonths === maxTotalMonths && parsed.minDaysCal <= parsed.maxDaysCal),
+        `${tc.label} lower bound must not exceed upper bound`
+      );
+    }
+  });
+
+  await runAsyncTest('16. All 40 Unity SFB slabs pass CandidateStagingService persistence & sequential RateDiffEngine checks cleanly', async () => {
+    const parsed = parser.parse(UNITY_OFFICIAL_FIXTURE_TOKENS, {
+      sourceId: 'unity-retail-domestic',
+      sourceContentHash: 'b'.repeat(64),
+    });
+    assert.strictEqual(parsed.success, true, parsed.errors.join('; '));
+    assert.strictEqual(parsed.candidates.length, 40);
+
+    let insertedRecords = [];
+    const mockSupabaseClient = {
+      from(tableName) {
+        assert.strictEqual(tableName, 'staged_rate_candidates');
+        return {
+          select() {
+            return {
+              in() {
+                return {
+                  in: async () => ({ data: [], error: null }),
+                };
+              },
+            };
+          },
+          insert(records) {
+            insertedRecords = records;
+            return {
+              select: async () => ({
+                data: records.map((r, idx) => ({ id: `mock-unity-${idx + 1}`, ...r })),
+                error: null,
+              }),
+            };
+          },
+        };
+      },
+    };
+
+    const stagingService = new CandidateStagingService({ supabaseClient: mockSupabaseClient });
+    const persistResult = await stagingService._persistCandidates(parsed.candidates, {
+      requireLock: false,
+      supabaseClient: mockSupabaseClient,
+    });
+
+    assert.strictEqual(persistResult.error, undefined, persistResult.error || '');
+    assert.strictEqual(persistResult.persistedCount, 40);
+    assert.strictEqual(insertedRecords.length, 40);
+
+    // Ensure sequential promotion across all 40 slabs yields zero domain or overlap conflicts
+    const diffEngine = new RateDiffEngine();
+    const activeSimulated = [];
+    for (const row of persistResult.insertedRows) {
+      const diff = diffEngine.diffCandidate(row, activeSimulated);
+      assert.notStrictEqual(
+        diff.diffType,
+        DIFF_TYPES.UNRESOLVED_DOMAIN_CONFLICT,
+        `Unexpected domain conflict on ${row.tenure_label}: ${diff.reason}`
+      );
+      assert.notStrictEqual(
+        diff.diffType,
+        DIFF_TYPES.OVERLAP_CONFLICT,
+        `Unexpected overlap conflict on ${row.tenure_label}: ${diff.reason}`
+      );
+      activeSimulated.push(row);
+    }
   });
 
   console.log('\n======================================================');

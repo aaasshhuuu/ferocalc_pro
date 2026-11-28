@@ -405,6 +405,132 @@ await run('fallback rejection: offline fixture cannot produce live-source PASS',
   assert.strictEqual(res.report.matchedTenureRows, 15);
 });
 
+// 17. Live Nov 2026 consolidated Table 5 special schemes & heading-scoped Table 4 (w.e.f. 10.11.2026)
+const LIVE_NOV_2026_ROWS = [
+  '<tr><td>7 -14 days</td><td>3.00%</td><td>3.00%</td><td>3.50%</td><td>3.50%</td></tr>',
+  '<tr><td>15 – 30 days</td><td>3.50%</td><td>3.50%</td><td>4.00%</td><td>4.00%</td></tr>',
+  '<tr><td>31 - 45 days</td><td>3.50%</td><td>3.50%</td><td>4.00%</td><td>4.00%</td></tr>',
+  '<tr><td>46 – 59 days</td><td>4.25%</td><td>4.25%</td><td>4.75%</td><td>4.75%</td></tr>',
+  '<tr><td>60 – 90 days</td><td>4.00%</td><td>4.00%</td><td>4.50%</td><td>4.50%</td></tr>',
+  '<tr><td>91 – 179 days</td><td>4.25%</td><td>4.25%</td><td>4.75%</td><td>4.75%</td></tr>',
+  '<tr><td>180 – 270 days</td><td>5.50%</td><td>5.61%</td><td>6.00%</td><td>6.14%</td></tr>',
+  '<tr><td>271 – 364 days</td><td>6.00%</td><td>6.14%</td><td>6.50%</td><td>6.66%</td></tr>',
+  '<tr><td>1 yr to less than 2 yrs</td><td>6.30%</td><td>6.45%</td><td>6.80%</td><td>6.98%</td></tr>',
+  '<tr><td>2 yr to less than 3 years</td><td>6.75%</td><td>6.92%</td><td>7.25%</td><td>7.45%</td></tr>',
+  '<tr><td>3 yr to less than 5 years</td><td>6.50%</td><td>6.66%</td><td>7.00%</td><td>7.19%</td></tr>',
+  '<tr><td>5 years & above upto 10 years</td><td>6.50%</td><td>6.66%</td><td>7.00%</td><td>7.19%</td></tr>',
+];
+
+const LIVE_NOV_2026_FIXTURE = [
+  '<!DOCTYPE html><html><body>',
+  '<p>Bulk Deposit Interest Rates – Above ₹10 Crore as of DATE_PLACEHOLDER</p>',
+  '<table><tr><th>Period</th><th>Rate above 10 Crores up to 100 Crore</th><th>Rate above 100 Crore</th></tr><tr><td>7-14 days</td><td>4.25</td><td>4.25</td></tr></table>',
+  '<p>Bulk Deposit Interest Rates – Rs. 3 Crore to Rs. 10 Crore as of DATE_PLACEHOLDER</p>',
+  '<table>',
+  '<tr><th>Maturity Period</th><th>Rates for Deposits Rs. 3 Cr to Rs. 10 Cr as of</th></tr>',
+  '<tr><th>General Public</th><th>Senior Citizen</th></tr>',
+  '<tr><th>Rates</th><th>Annualised yield</th><th>Rates</th><th>Annualised yield</th></tr>',
+  '<tr><td>7 -14 days</td><td>4.00%</td><td>4.00%</td><td>4.50%</td><td>4.50%</td></tr>',
+  '<tr><td>5 years & above upto 10 years</td><td>6.25%</td><td>6.40%</td><td>6.75%</td><td>6.92%</td></tr>',
+  '</table>',
+  '<p>Special Term Deposit Interest Rates – Rs. 3 Crore to Rs. 10 Crore as of DATE_PLACEHOLDER</p>',
+  '<table>',
+  '<tr><th>Callable – Period (days)</th><th>General Public</th><th>Senior Citizen</th></tr>',
+  '<tr><th>Rates</th><th>Annualised yield</th><th>Rates</th><th>Annualised yield</th></tr>',
+  '<tr><td>333</td><td>6.50%</td><td>6.66%</td><td>7.00%</td><td>7.19%</td></tr>',
+  '<tr><td>444</td><td>6.90%</td><td>7.08%</td><td>7.40%</td><td>7.61%</td></tr>',
+  '<tr><td>555</td><td>6.30%</td><td>6.45%</td><td>6.80%</td><td>6.98%</td></tr>',
+  '</table>',
+  '<table><tr><th>Non-Callable (Deposits above Rs. 1 Cr) – Period (days)</th></tr><tr><td>333</td><td>6.60%</td><td>6.77%</td><td>7.10%</td><td>7.29%</td></tr></table>',
+  '<p>Deposit Interest Rates – less than Rs. 3 Crore</p>',
+  '<table>',
+  '<tr><th rowspan="3">Maturity Period</th></tr>',
+  '<tr><th colspan="2">General Public</th><th colspan="2">Senior Citizen</th></tr>',
+  '<tr><th>Rates w.e.f. 10.11.2026</th><th>Annualised yield</th><th>Rates w.e.f. 10.11.2026</th><th>Annualised yield</th></tr>',
+  LIVE_NOV_2026_ROWS.join('\n'),
+  '</table>',
+  '<p>SPECIAL TERM DEPOSIT INTEREST RATES % PER ANNUM</p>',
+  '<table>',
+  '<tr><th colspan="5">Callable</th></tr>',
+  '<tr><th rowspan="2">Period (days)</th><th colspan="2">General Public</th><th colspan="2">Senior Citizen</th></tr>',
+  '<tr><th>Rates w.e.f. 10.11.2026</th><th>Annualised yield</th><th>Rates w.e.f. 10.11.2026</th><th>Annualised yield</th></tr>',
+  '<tr><td>333</td><td>6.50%</td><td>6.66%</td><td>7.00%</td><td>7.19%</td></tr>',
+  '<tr><td>444</td><td>6.90%</td><td>7.08%</td><td>7.40%</td><td>7.61%</td></tr>',
+  '<tr><td>555</td><td>6.30%</td><td>6.45%</td><td>6.80%</td><td>6.98%</td></tr>',
+  '</table>',
+  '<table>',
+  '<tr><th colspan="5">Non-Callable<br>(Deposits above Rs 1Cr)</th></tr>',
+  '<tr><th rowspan="2">Period (days)</th><th colspan="2">General Public</th><th colspan="2">Senior Citizen</th></tr>',
+  '<tr><th>Rates w.e.f. 10.11.2026</th><th>Annualised yield</th><th>Rates w.e.f. 10.11.2026</th><th>Annualised yield</th></tr>',
+  '<tr><td>333</td><td>6.60%</td><td>6.77%</td><td>7.10%</td><td>7.29%</td></tr>',
+  '<tr><td>444</td><td>7.00%</td><td>7.19%</td><td>7.50%</td><td>7.71%</td></tr>',
+  '<tr><td>555</td><td>6.40%</td><td>6.56%</td><td>6.90%</td><td>7.08%</td></tr>',
+  '</table>',
+  '<table><tr><th>CENT GREEN DEPOSIT</th></tr><tr><td>1111</td><td>6.75%</td><td>6.92%</td><td>7.25%</td><td>7.45%</td></tr></table>',
+  '<table><tr><th>CENT FLOATING DEPOSIT</th></tr><tr><td>1 yr to less than 2 yrs</td><td>5.80%</td></tr></table>',
+  '<table><tr><th>Savings Deposits Buckets</th></tr><tr><td>Up to <= Rs.10 Cr</td><td>2.50%</td></tr></table>',
+  '</body></html>',
+].join('\n');
+
+await run('parses live Nov 2026 consolidated 6-row special table and heading-scoped Table 4 cleanly', () => {
+  const liveHash = crypto.createHash('sha256').update(LIVE_NOV_2026_FIXTURE).digest('hex');
+  const res = parser.parse(LIVE_NOV_2026_FIXTURE, { sourceContentHash: liveHash, sourceUrl: SOURCE_URL });
+
+  assert.strictEqual(res.success, true, res.errors.join('; '));
+  assert.strictEqual(res.effectiveFrom, '2026-11-10');
+  assert.strictEqual(res.rawTableCount, 10);
+  assert.strictEqual(res.metadata.validStandardRows, 12);
+  assert.strictEqual(res.metadata.validSpecialSchemes, 3);
+  assert.strictEqual(res.candidates.length, 30);
+  assert.strictEqual(res.metadata.excludedTableCount, 8);
+
+  const reg1y = res.candidates.find(c => c.customerType === 'REGULAR' && c.tenureLabel === '1 yr to less than 2 yrs');
+  const reg2y = res.candidates.find(c => c.customerType === 'REGULAR' && c.tenureLabel === '2 yr to less than 3 years');
+  const reg444 = res.candidates.find(c => c.customerType === 'REGULAR' && c.schemeName === 'CENT_444');
+  const sr444 = res.candidates.find(c => c.customerType === 'SENIOR_CITIZEN' && c.schemeName === 'CENT_444');
+
+  assert.strictEqual(reg1y.interestRate, 6.30);
+  assert.strictEqual(reg2y.interestRate, 6.75);
+  assert.strictEqual(reg444.interestRate, 6.90);
+  assert.strictEqual(sr444.interestRate, 7.40);
+  assert.strictEqual(reg444.effectiveFrom, '2026-11-10');
+
+  // Non-callable 444 (7.00% / 7.50%) must not appear as CENT_444
+  assert.notStrictEqual(reg444.interestRate, 7.00);
+  assert.notStrictEqual(sr444.interestRate, 7.50);
+  // Bulk 3-10 Cr 5y-10y rate (6.25%) must not overwrite retail 5y-10y (6.50%)
+  const reg5y = res.candidates.find(c => c.customerType === 'REGULAR' && c.tenureLabel === '5 years & above upto 10 years');
+  assert.strictEqual(reg5y.interestRate, 6.50);
+});
+
+await run('fails closed on live Nov 2026 drift with missing special scheme row, out-of-range rate, or invalid date', () => {
+  const missing444 = LIVE_NOV_2026_FIXTURE.replace(
+    /<tr><td>444<\/td><td>6\.90%<\/td><td>7\.08%<\/td><td>7\.40%<\/td><td>7\.61%<\/td><\/tr>/g,
+    ''
+  );
+  const resMissing = parser.parse(missing444, { sourceContentHash: hash, sourceUrl: SOURCE_URL });
+  assert.strictEqual(resMissing.success, false);
+  assert.ok(resMissing.errors.some(e => e.includes('444-day special scheme table')));
+
+  const zeroRate = LIVE_NOV_2026_FIXTURE.replace('<td>3.00%</td><td>3.00%</td>', '<td>0.00%</td><td>3.00%</td>');
+  const resZero = parser.parse(zeroRate, { sourceContentHash: hash, sourceUrl: SOURCE_URL });
+  assert.strictEqual(resZero.success, false);
+  assert.ok(resZero.errors.some(e => e.includes('rate')));
+
+  const highRate = LIVE_NOV_2026_FIXTURE.replace(
+    /<td>6\.90%<\/td><td>7\.08%<\/td><td>7\.40%<\/td><td>7\.61%<\/td>/g,
+    '<td>25.00%</td><td>7.08%</td><td>25.50%</td><td>7.61%</td>'
+  );
+  const resHigh = parser.parse(highRate, { sourceContentHash: hash, sourceUrl: SOURCE_URL });
+  assert.strictEqual(resHigh.success, false);
+  assert.ok(resHigh.errors.some(e => e.includes('CENT_444')));
+
+  const badDate = LIVE_NOV_2026_FIXTURE.replace(/10\.11\.2026/g, '32.13.2026');
+  const resDate = parser.parse(badDate, { sourceContentHash: hash, sourceUrl: SOURCE_URL });
+  assert.strictEqual(resDate.success, false);
+  assert.ok(resDate.errors.some(e => e.includes('effective date')));
+});
+
 const passed = tests.filter(Boolean).length;
 console.log(`\nCentral Bank of India suite completed: ${passed}/${tests.length} tests passed.`);
 if (passed !== tests.length) {

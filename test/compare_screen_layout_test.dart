@@ -102,7 +102,7 @@ void main() {
         tester.view.resetViewInsets();
       });
 
-      appRouter.go('/compare');
+      appRouter.go('/compare?source=all');
       await tester.pumpWidget(_buildTestApp());
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
@@ -161,7 +161,7 @@ void main() {
         tester.view.resetDevicePixelRatio();
       });
 
-      appRouter.go('/compare');
+      appRouter.go('/compare?source=all');
       await tester.pumpWidget(_buildTestApp());
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
@@ -172,8 +172,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
 
-      expect(find.text('FD Rates — Regular'), findsNothing);
-      expect(find.text('Official bank rates are being verified and will be available in a future update.'), findsOneWidget);
+      expect(find.text('Bank Information'), findsOneWidget);
+      expect(find.text('FD Rates — Regular'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox());
       await tester.pump();
@@ -187,7 +187,7 @@ void main() {
         tester.view.resetDevicePixelRatio();
       });
 
-      appRouter.go('/compare');
+      appRouter.go('/compare?source=all');
       await tester.pumpWidget(_buildTestApp());
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
@@ -222,7 +222,7 @@ void main() {
         tester.view.resetDevicePixelRatio();
       });
 
-      appRouter.go('/compare');
+      appRouter.go('/compare?source=all');
       await tester.pumpWidget(_buildTestApp());
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
@@ -249,7 +249,7 @@ void main() {
         tester.view.resetDevicePixelRatio();
       });
 
-      appRouter.go('/compare');
+      appRouter.go('/compare?source=all');
       await tester.pumpWidget(_buildTestApp());
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
@@ -280,7 +280,7 @@ void main() {
         tester.view.resetDevicePixelRatio();
       });
 
-      appRouter.go('/compare');
+      appRouter.go('/compare?source=all');
       await tester.pumpWidget(_buildTestApp());
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
@@ -495,7 +495,7 @@ void main() {
         tester.view.resetDevicePixelRatio();
       });
 
-      appRouter.go('/compare');
+      appRouter.go('/compare?source=all');
       await tester.pumpWidget(_buildTestApp());
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
@@ -532,7 +532,7 @@ void main() {
         tester.view.resetDevicePixelRatio();
       });
 
-      appRouter.go('/compare');
+      appRouter.go('/compare?source=all');
       await tester.pumpWidget(_buildTestApp());
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
@@ -550,7 +550,7 @@ void main() {
       await tester.tap(find.textContaining('Apply Filters'), warnIfMissed: false);
       await tester.pumpAndSettle();
 
-      // On Reference tab (default): Summary indicates '(approx. days)'
+      // On Reference tab: Summary indicates '(approx. days)'
       expect(find.textContaining('reference rates (approx. days)'), findsOneWidget);
 
       // Switch to Verified Official tab
@@ -561,6 +561,108 @@ void main() {
       // Verified tab shows exact count and empty state safely
       expect(find.text('0 verified rates found'), findsOneWidget);
       expect(find.textContaining('No verified rates found for this criteria'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+    });
+
+    testWidgets('16. Verified mode multi-domain grouped bank cards render cleanly on 360x640 mobile screen', (tester) async {
+      final dio = Dio();
+      dio.interceptors.add(InterceptorsWrapper(
+        onRequest: (options, handler) {
+          if (options.path.endsWith('/verified-rates/banks')) {
+            handler.resolve(Response(
+              requestOptions: options,
+              statusCode: 200,
+              data: {
+                'status': 'ok',
+                'data': [
+                  {'id': 'b-hdfc', 'name': 'HDFC Bank', 'short_name': 'HDFC', 'type': 'PRIVATE'},
+                  {'id': 'b-unity', 'name': 'Unity Small Finance Bank', 'short_name': 'UNITY_SFB', 'type': 'SMALL_FINANCE'},
+                ],
+              },
+            ),);
+          } else {
+            handler.resolve(Response(
+              requestOptions: options,
+              statusCode: 200,
+              data: {
+                'status': 'ok',
+                'data': [
+                  {
+                    'id': 'r1',
+                    'bank_id': 'b-unity',
+                    'bank_name': 'Unity Small Finance Bank',
+                    'bank_short_name': 'UNITY_SFB',
+                    'customer_type': 'REGULAR',
+                    'tenure_domain': 'DAYS',
+                    'min_tenure_days': 501,
+                    'max_tenure_days': 501,
+                    'min_deposit': 1000,
+                    'interest_rate': 7.80,
+                    'is_callable': true,
+                    'compounding_frequency': 'QUARTERLY',
+                    'effective_from': '2026-06-11T00:00:00Z',
+                  },
+                  {
+                    'id': 'r2',
+                    'bank_id': 'b-hdfc',
+                    'bank_name': 'HDFC Bank',
+                    'bank_short_name': 'HDFC',
+                    'customer_type': 'SENIOR_CITIZEN',
+                    'tenure_domain': 'CALENDAR',
+                    'source_tenure_text': '1 Year to < 2 Years',
+                    'min_years': 1,
+                    'min_months': 0,
+                    'min_days_cal': 0,
+                    'min_operator': 'GTE',
+                    'max_years': 2,
+                    'max_months': 0,
+                    'max_days_cal': 0,
+                    'max_operator': 'LT',
+                    'min_deposit': 5000,
+                    'interest_rate': 7.10,
+                    'is_callable': true,
+                    'compounding_frequency': 'QUARTERLY',
+                    'effective_from': '2026-11-27T00:00:00Z',
+                  },
+                ],
+                'meta': {'source': 'verified'},
+              },
+            ),);
+          }
+        },
+      ),);
+      VerifiedRateService.setDioForTesting(dio);
+      addTearDown(() => VerifiedRateService.setDioForTesting(null));
+
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        MultiBlocProvider(
+          providers: [
+            BlocProvider<ThemeBloc>(create: (_) => di.sl<ThemeBloc>()),
+            BlocProvider<AuthBloc>(create: (_) => di.sl<AuthBloc>()),
+          ],
+          child: const MaterialApp(home: CompareScreen()),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -180));
+      await tester.pump();
+
+      expect(find.text('Unity Small Finance Bank'), findsOneWidget);
+      expect(find.text('HDFC Bank'), findsOneWidget);
+      expect(find.text('7.80% p.a.'), findsOneWidget);
+      expect(find.text('7.10% p.a.'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       await tester.pumpWidget(const SizedBox());

@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:ui';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:go_router/go_router.dart';
@@ -10,6 +9,7 @@ import 'package:google_mobile_ads/google_mobile_ads.dart';
 import '../../../../core/data/bank_data.dart';
 import '../../../../core/data/bank_rate_repository.dart';
 import '../../../../core/models/verified_fd_rate.dart';
+import '../../../../core/services/ad_service.dart';
 import '../../../../core/services/bank_rate_api_service.dart';
 import '../../../../core/services/rate_display_config.dart';
 import '../../../../core/services/verified_rate_service.dart';
@@ -28,48 +28,87 @@ class _HomeScreenState extends State<HomeScreen> {
   Timer? _refreshTimer;
   BannerAd? _bannerAd;
   bool _isBannerAdReady = false;
+  bool _bannerLoadStarted = false;
   List<VerifiedFdRate> _verifiedRates = [];
 
   @override
   void initState() {
     super.initState();
-    _loadBannerAd();
     _fetchData();
     _refreshTimer = Timer.periodic(const Duration(minutes: 5), (_) => _fetchData());
   }
 
-  void _loadBannerAd() {
-  if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
-    return;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_bannerLoadStarted) {
+      _bannerLoadStarted = true;
+      unawaited(_loadBannerAd());
+    }
   }
 
-  final bannerAd = BannerAd(
-    adUnitId: kReleaseMode
-    ? 'ca-app-pub-6265679606207808/1405598858'
-    : 'ca-app-pub-3940256099942544/6300978111',
-    request: const AdRequest(),
-    size: AdSize.banner,
-    listener: BannerAdListener(
-      onAdLoaded: (ad) {
-        setState(() {
-          _bannerAd = ad as BannerAd;
-          _isBannerAdReady = true;
-        });
-      },
-      onAdFailedToLoad: (ad, error) {
-        ad.dispose();
-        debugPrint('Banner ad failed to load: $error');
-      },
-    ),
-  );
+  Future<void> _loadBannerAd() async {
+    if (!AdService.instance.isAdsEnabled) {
+      return;
+    }
 
-  bannerAd.load();
-}
+    final int screenWidth = MediaQuery.sizeOf(context).width.truncate();
+    final int adWidth = screenWidth > 0 ? screenWidth : AdSize.banner.width;
+
+    AdSize bannerSize = AdSize.banner;
+    try {
+      final AnchoredAdaptiveBannerAdSize? adaptiveSize =
+          await AdSize.getLargeAnchoredAdaptiveBannerAdSize(adWidth);
+      if (adaptiveSize != null) {
+        bannerSize = adaptiveSize;
+      }
+    } catch (e) {
+      debugPrint('Adaptive banner size lookup failed, falling back: $e');
+    }
+
+    if (!mounted) {
+      return;
+    }
+
+    final bannerAd = BannerAd(
+      adUnitId: AdService.bannerAdUnitId,
+      request: const AdRequest(extras: {'collapsible': 'bottom'}),
+      size: bannerSize,
+      listener: BannerAdListener(
+        onAdLoaded: (ad) {
+          if (!mounted) {
+            ad.dispose();
+            return;
+          }
+          setState(() {
+            _bannerAd = ad as BannerAd;
+            _isBannerAdReady = true;
+          });
+        },
+        onAdFailedToLoad: (ad, error) {
+          ad.dispose();
+          if (identical(_bannerAd, ad)) {
+            _bannerAd = null;
+          }
+          if (mounted && _isBannerAdReady) {
+            setState(() {
+              _isBannerAdReady = false;
+            });
+          }
+          debugPrint('Banner ad failed to load: $error');
+        },
+      ),
+    );
+
+    _bannerAd = bannerAd;
+    await bannerAd.load();
+  }
 
   @override
   void dispose() {
     _refreshTimer?.cancel();
     _bannerAd?.dispose();
+    _bannerAd = null;
     super.dispose();
   }
 
@@ -104,138 +143,101 @@ class _HomeScreenState extends State<HomeScreen> {
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor, // Themed background
       body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final isDesktop = constraints.maxWidth > 1024;
-            final isTablet = constraints.maxWidth >= 600 && constraints.maxWidth <= 1024;
+        child: Column(
+          children: [
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final isDesktop = constraints.maxWidth > 1024;
+                  final isTablet = constraints.maxWidth >= 600 && constraints.maxWidth <= 1024;
 
-            int crossAxisCount = 3;
-            if (isTablet) crossAxisCount = 4;
-            if (isDesktop) crossAxisCount = 6;
+                  int crossAxisCount = 3;
+                  if (isTablet) crossAxisCount = 4;
+                  if (isDesktop) crossAxisCount = 6;
 
-            return Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1200),
-                child: RefreshIndicator(
-                  onRefresh: _fetchData,
-                  color: const Color(0xFFC9A96E),
-                  child: ListView(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: isDesktop
-                          ? 48
-                          : (isTablet ? 32 : (constraints.maxWidth <= 340 ? 10 : 16)),
-                      vertical: 24,
-                    ),
-                    children: [
-                      // Welcome Header
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '${_getGreeting()} 👋',
-                              style: TextStyle(
-                                fontSize: 14,
-                                color: Theme.of(context).textTheme.bodySmall?.color,
-                              ),
-                            ).animate().fade(duration: 300.ms, ),
-                            const SizedBox(height: 4),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'FeroCalc',
-                                  style: TextStyle(
-                                    fontSize: 32,
-                                    fontWeight: FontWeight.bold,
-                                    letterSpacing: 1.2,
-                                    foreground: Paint()
-                                      ..shader = LinearGradient(
-                                        colors: [const Color(0xFFC9A96E), Theme.of(context).colorScheme.secondary],
-                                      ).createShader(const Rect.fromLTWH(0, 0, 150, 40)),
-                                  ),
-                                ),
-                                Container(
-                                  margin: const EdgeInsets.only(top: 4),
-                                  height: 2,
-                                  width: 40,
-                                  decoration: BoxDecoration(
-                                    gradient: const LinearGradient(
-                                      colors: [Color(0xFFC9A96E), Colors.transparent],
-                                    ),
-                                    borderRadius: BorderRadius.circular(1),
-                                  ),
-                                ),
-                              ],
-                            ).animate().fade(delay: 200.ms, duration: 300.ms, ),
-                          ],
-                        ),
-                        Semantics(
-                          button: true,
-                          label: 'Notifications',
-                          child: Material(
-                            color: Colors.transparent,
-                            child: InkWell(
-                              key: const ValueKey('home_notification_button'),
-                              onTap: () => context.push('/notifications'),
-                              borderRadius: BorderRadius.circular(24),
-                              child: CircleAvatar(
-                                radius: 24,
-                                backgroundColor:
-                                    const Color(0xFFC9A96E).withValues(alpha: 0.1),
-                                child: const Icon(
-                                  Icons.notifications_outlined,
-                                  color: Color(0xFFC9A96E),
-                                ),
-                              ),
-                            ),
+                  return Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1200),
+                      child: RefreshIndicator(
+                        onRefresh: _fetchData,
+                        color: const Color(0xFFC9A96E),
+                        child: ListView(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: isDesktop
+                                ? 48
+                                : (isTablet ? 32 : (constraints.maxWidth <= 340 ? 10 : 16)),
+                            vertical: 24,
                           ),
-                        ).animate(),
-                      ],
-                    ),
-                    if (_isBannerAdReady && _bannerAd != null)
-                      Semantics(
-                        label: 'Sponsored advertisement banner',
-                        child: Container(
-                          margin: const EdgeInsets.symmetric(vertical: 8),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: Theme.of(context).cardColor.withValues(alpha: 0.6),
-                                  borderRadius: BorderRadius.circular(4),
-                                  border: Border.all(
-                                    color: Theme.of(context).dividerColor.withValues(alpha: 0.3),
+                          children: [
+                            // Welcome Header
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${_getGreeting()} 👋',
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      color: Theme.of(context).textTheme.bodySmall?.color,
+                                    ),
+                                  ).animate().fade(duration: 300.ms, ),
+                                  const SizedBox(height: 4),
+                                  Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'FeroCalc',
+                                        style: TextStyle(
+                                          fontSize: 32,
+                                          fontWeight: FontWeight.bold,
+                                          letterSpacing: 1.2,
+                                          foreground: Paint()
+                                            ..shader = LinearGradient(
+                                              colors: [const Color(0xFFC9A96E), Theme.of(context).colorScheme.secondary],
+                                            ).createShader(const Rect.fromLTWH(0, 0, 150, 40)),
+                                        ),
+                                      ),
+                                      Container(
+                                        margin: const EdgeInsets.only(top: 4),
+                                        height: 2,
+                                        width: 40,
+                                        decoration: BoxDecoration(
+                                          gradient: const LinearGradient(
+                                            colors: [Color(0xFFC9A96E), Colors.transparent],
+                                          ),
+                                          borderRadius: BorderRadius.circular(1),
+                                        ),
+                                      ),
+                                    ],
+                                  ).animate().fade(delay: 200.ms, duration: 300.ms, ),
+                                ],
+                              ),
+                              Semantics(
+                                button: true,
+                                label: 'Notifications',
+                                child: Material(
+                                  color: Colors.transparent,
+                                  child: InkWell(
+                                    key: const ValueKey('home_notification_button'),
+                                    onTap: () => context.push('/notifications'),
+                                    borderRadius: BorderRadius.circular(24),
+                                    child: CircleAvatar(
+                                      radius: 24,
+                                      backgroundColor:
+                                          const Color(0xFFC9A96E).withValues(alpha: 0.1),
+                                      child: const Icon(
+                                        Icons.notifications_outlined,
+                                        color: Color(0xFFC9A96E),
+                                      ),
+                                    ),
                                   ),
                                 ),
-                                child: Text(
-                                  'ADVERTISEMENT',
-                                  style: TextStyle(
-                                    fontSize: 9,
-                                    letterSpacing: 0.8,
-                                    fontWeight: FontWeight.w600,
-                                    color: Theme.of(context).textTheme.bodySmall?.color?.withValues(alpha: 0.7),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                              Center(
-                                child: SizedBox(
-                                  width: _bannerAd!.size.width.toDouble(),
-                                  height: _bannerAd!.size.height.toDouble(),
-                                  child: AdWidget(ad: _bannerAd!),
-                                ),
-                              ),
+                              ).animate(),
                             ],
                           ),
-                        ),
-                      ),
-const SizedBox(height: 16),
-                    const SizedBox(height: 32),
+                          const SizedBox(height: 32),
 
                     // Quick Search - Glassmorphic
                     ClipRRect(
@@ -372,6 +374,68 @@ const SizedBox(height: 16),
               ),
             );
             },
+        ),
+            ),
+            _buildBottomBannerAd(context),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBottomBannerAd(BuildContext context) {
+    if (!_isBannerAdReady || _bannerAd == null) {
+      return const SizedBox.shrink();
+    }
+
+    return Semantics(
+      label: 'Sponsored advertisement banner',
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.only(top: 6, bottom: 4),
+        decoration: BoxDecoration(
+          color: Theme.of(context).scaffoldBackgroundColor,
+          border: Border(
+            top: BorderSide(
+              color: Theme.of(context).dividerColor.withValues(alpha: 0.25),
+            ),
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: Theme.of(context).cardColor.withValues(alpha: 0.6),
+                borderRadius: BorderRadius.circular(4),
+                border: Border.all(
+                  color: Theme.of(context).dividerColor.withValues(alpha: 0.3),
+                ),
+              ),
+              child: Text(
+                'ADVERTISEMENT',
+                style: TextStyle(
+                  fontSize: 9,
+                  letterSpacing: 0.8,
+                  fontWeight: FontWeight.w600,
+                  color: Theme.of(context)
+                      .textTheme
+                      .bodySmall
+                      ?.color
+                      ?.withValues(alpha: 0.7),
+                ),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Center(
+              child: SizedBox(
+                width: _bannerAd!.size.width.toDouble(),
+                height: _bannerAd!.size.height.toDouble(),
+                child: AdWidget(ad: _bannerAd!),
+              ),
+            ),
+          ],
         ),
       ),
     );

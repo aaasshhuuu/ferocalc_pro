@@ -35,7 +35,7 @@ void main() {
         tester.view.resetDevicePixelRatio();
       });
 
-      appRouter.go('/compare');
+      appRouter.go('/compare?source=all');
       await tester.pumpWidget(_buildTestApp());
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
@@ -60,7 +60,7 @@ void main() {
         tester.view.resetDevicePixelRatio();
       });
 
-      appRouter.go('/compare');
+      appRouter.go('/compare?source=all');
       await tester.pumpWidget(_buildTestApp());
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
@@ -94,7 +94,7 @@ void main() {
         tester.view.resetDevicePixelRatio();
       });
 
-      appRouter.go('/compare');
+      appRouter.go('/compare?source=all');
       await tester.pumpWidget(_buildTestApp());
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
@@ -119,7 +119,7 @@ void main() {
         tester.view.resetDevicePixelRatio();
       });
 
-      appRouter.go('/compare');
+      appRouter.go('/compare?source=all');
       await tester.pumpWidget(_buildTestApp());
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
@@ -150,7 +150,7 @@ void main() {
         tester.view.resetDevicePixelRatio();
       });
 
-      appRouter.go('/compare');
+      appRouter.go('/compare?source=all');
       await tester.pumpWidget(_buildTestApp());
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
@@ -203,7 +203,7 @@ void main() {
         tester.view.resetDevicePixelRatio();
       });
 
-      appRouter.go('/compare');
+      appRouter.go('/compare?source=all');
       await tester.pumpWidget(_buildTestApp());
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
@@ -245,7 +245,7 @@ void main() {
         tester.view.resetDevicePixelRatio();
       });
 
-      appRouter.go('/compare');
+      appRouter.go('/compare?source=all');
       await tester.pumpWidget(_buildTestApp());
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));

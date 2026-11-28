@@ -1,17 +1,29 @@
 // FeroCalc Verified FD Rate Engine — UCO Bank retail FD parser
 // Parses only the published domestic/NRO callable table for deposits below Rs. 3 crore.
 // Non-callable tables and bulk tables (Rs. 3 Cr and above) are strictly excluded.
-// Source is intentionally disabled in source_registry until special scheme validity conflicts
-// (333-day and 444-day expired schemes) are officially resolved and human review is complete.
+// Expired special schemes (333-day, 444-day expired 30.06.2026) are excluded from active
+// candidate generation by default while remaining auditable via metadata/strict mode.
 
 'use strict';
 
 const { BaseRateParser, CandidateRate, ExtractionResult } = require('./base_parser');
-const { parseHtmlTables, cleanCellText } = require('./html_table_parser');
+const { parseHtmlTables } = require('./html_table_parser');
 const { parseTenureRange } = require('./tenure_parser');
 
 const SOURCE_URL = 'https://uco.bank.in/web/guest/interest-rates-on-deposit-schemes';
-const EXPECTED_TOTAL_ROWS = 26;
+const EXPECTED_ACTIVE_ROWS = 24;
+const EXPECTED_TOTAL_ROWS = 25;
+
+function isValidIsoDate(iso) {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false;
+  const [y, m, d] = iso.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && (dt.getUTCMonth() + 1) === m && dt.getUTCDate() === d;
+}
+
+function isPlausibleRate(value) {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 20;
+}
 
 function normalizeTenureLabel(raw) {
   let s = String(raw || '')
@@ -119,38 +131,54 @@ class UcoRateParser extends BaseRateParser {
     // Scoped Effective Date Extraction:
     // Extract the effective date scoped strictly to the callable retail section.
     // E.g. "Rate(s) of interest on Domestic Term Deposits less than Rs.3 Crore (including NRO Deposits) : Revised w.e.f. 21.05.2026"
-    // Must NOT adopt the bulk deposit table's 23.10.2026 date!
+    // Must NOT adopt the bulk deposit table's date!
     const normalizedHtml = html.replace(/\u00a0|&nbsp;/g, ' ');
     const callableScopeMatch = normalizedHtml.match(
-      /(?:Domestic\s+Term\s+Deposits\s+less\s+than\s+Rs\.?\s*3\s*Crore|less\s+than\s+Rs\.?\s*3\s*Crore)[^<>]*Revised\s+w\.?e\.?f\.?\s*<b>?\s*(\d{1,2}[./-]\d{1,2}[./-]\d{4})/i
+      /(?:Domestic\s+Term\s+Deposits\s+less\s+than\s+Rs\.?\s*3\s*Crore|less\s+than\s+Rs\.?\s*3\s*Crore)(?:<[^>]+>|[^<]){0,120}?Revised\s+w\.?e\.?f\.?\s*(?:<[^>]+>\s*)*(\d{1,2}[./-]\d{1,2}[./-]\d{4})/i
     ) || normalizedHtml.match(
-      /Revised\s+w\.?e\.?f\.?\s*(\d{1,2}[./-]\d{1,2}[./-]\d{4})[\s\S]{0,300}Maturity\s+Period/i
+      /Revised\s+w\.?e\.?f\.?\s*(?:<[^>]+>\s*)*(\d{1,2}[./-]\d{1,2}[./-]\d{4})[\s\S]{0,300}Maturity\s+Period/i
     );
 
-    let effectiveFrom = callableScopeMatch ? this.parseEffectiveDate(callableScopeMatch[1]) : null;
+    const parsedEffectiveFrom = callableScopeMatch ? this.parseEffectiveDate(callableScopeMatch[1]) : null;
+    const effectiveFrom = isValidIsoDate(parsedEffectiveFrom) ? parsedEffectiveFrom : null;
 
     // Detect column indexes from Table 1 header rows
     // In UCO Table 1:
     // Row 0: ['Maturity Period', 'ROI for General Customer'] (rowspan/colspan)
     // Row 1: ['Rate % p.a.', 'Yield in %']
     // Data rows (Row 2+): [Maturity Period, Rate % p.a., Yield in %]
-    let colPeriod = 0;
+    const colPeriod = 0;
     let colRate = 1;
     let colYield = 2;
     let headerRowIndex = 1;
 
-    // Verify header presence
+    // Verify header presence and guard against Rate/Yield column swaps
     for (let r = 0; r < Math.min(3, targetTable.length); r++) {
       const row = targetTable[r].map(c => String(c).toLowerCase().trim());
       if (row.some(c => c.includes('rate % p.a.') || c.includes('yield in %'))) {
         headerRowIndex = Math.max(headerRowIndex, r);
+        const rateIdx = row.findIndex(c => c.includes('rate % p.a.'));
+        const yieldIdx = row.findIndex(c => c.includes('yield in %'));
+        if (rateIdx !== -1 && yieldIdx !== -1 && yieldIdx < rateIdx) {
+          colRate = 2;
+          colYield = 1;
+        }
       }
     }
+
+    // By default, exclude expired special schemes (333/444 days expired 30.06.2026) so all active
+    // retail domestic FD slabs are accurately extracted without promoting expired schemes.
+    // Callers needing strict fail-closed rejection whenever expired rows appear in Table 1 may
+    // pass { failOnExpiredSchemes: true } or { excludeExpiredSchemes: false }.
+    const failOnExpired = Boolean(context.failOnExpiredSchemes) ||
+      (context.excludeExpiredSchemes === false && !context.allowValidSchemes);
+    const excludeExpiredSchemes = !failOnExpired;
 
     const candidates = [];
     const errors = [];
     const blockedSchemes = [];
     let extractedRows = 0;
+    let activeRowCount = 0;
     let validRows = 0;
     let hasExpiredSchemeDiscrepancy = false;
 
@@ -167,32 +195,27 @@ class UcoRateParser extends BaseRateParser {
       if (!rawLabel || /^(?:sl\.?\s*no|maturity\s*period|tenure)$/i.test(rawLabel)) continue;
       extractedRows++;
 
-      // Critical Fail-Closed Boundary: Check for expired special schemes (333 days and 444 days)
-      // Official scheme particulars confirm validity expired on 30.06.2026.
-      // Rate table still publishes them without an authoritative current renewal notice.
-      // We must fail closed and NOT emit active candidates for these expired schemes.
+      // Expired Special Scheme Boundary:
+      // UCO 333 (removed from live table in Nov 2026) and UCO 444 (still displayed on Table 1
+      // while scheme particulars continue to show validity expired on 30.06.2026).
+      // Never emit active candidates for expired special schemes.
       const is333 = /^333\s*days?$/i.test(rawLabel.trim());
       const is444 = /^444\s*days?$/i.test(rawLabel.trim());
 
-      if (is333) {
-        const msg = 'Special scheme validity conflict: UCO 333 scheme expired on 30.06.2026 but is still published in Table 1 @ 6.30% without official renewal; blocked from activation pending official clarification.';
-        if (!context.excludeExpiredSchemes && !context.allowValidSchemes) {
+      if (is333 || is444) {
+        const schemeDays = is333 ? '333' : '444';
+        const publishedRate = this.parseRateWithMarker(row[colRate]);
+        const rateLabel = publishedRate.rawText || 'published rate';
+        const msg = `Special scheme validity conflict: UCO ${schemeDays} scheme expired on 30.06.2026 but is still published in Table 1 @ ${rateLabel} without official renewal; blocked from activation pending official clarification.`;
+        if (!excludeExpiredSchemes) {
           errors.push(msg);
         }
-        blockedSchemes.push({ label: rawLabel, reason: msg, expiredDate: '2026-06-30' });
+        blockedSchemes.push({ label: rawLabel, reason: msg, expiredDate: '2026-06-30', publishedRate: publishedRate.value });
         hasExpiredSchemeDiscrepancy = true;
         continue;
       }
 
-      if (is444) {
-        const msg = 'Special scheme validity conflict: UCO 444 scheme expired on 30.06.2026 but is still published in Table 1 @ 6.45% without official renewal; blocked from activation pending official clarification.';
-        if (!context.excludeExpiredSchemes && !context.allowValidSchemes) {
-          errors.push(msg);
-        }
-        blockedSchemes.push({ label: rawLabel, reason: msg, expiredDate: '2026-06-30' });
-        hasExpiredSchemeDiscrepancy = true;
-        continue;
-      }
+      activeRowCount++;
 
       const normalized = normalizeTenureLabel(rawLabel);
       const tenure = parseTenureRange(normalized);
@@ -204,14 +227,18 @@ class UcoRateParser extends BaseRateParser {
       // Card Rate (Col 1) is the genuine interest rate.
       // Yield (Col 2) is compound annualized yield and MUST NOT be used as the interest rate.
       const regularRate = this.parseRateWithMarker(row[colRate]);
-      if (regularRate.value === null) {
-        errors.push(`Missing regular card interest rate for row "${rawLabel}"`);
+      if (!isPlausibleRate(regularRate.value)) {
+        errors.push(`Missing or invalid regular card interest rate for row "${rawLabel}": "${row[colRate]}"`);
         continue;
       }
 
       // Determine Senior Citizen additional interest
       const seniorSpread = tenure.maxTenureDays <= 365 ? 0.25 : 0.50;
       const seniorRateValue = addRateSpread(regularRate.value, seniorSpread);
+      if (!isPlausibleRate(seniorRateValue)) {
+        errors.push(`Computed invalid senior citizen interest rate for row "${rawLabel}": ${seniorRateValue}`);
+        continue;
+      }
 
       validRows++;
 
@@ -294,15 +321,13 @@ class UcoRateParser extends BaseRateParser {
     if (extractedRows === 0) {
       errors.push('No retail FD rate rows were extracted from the target table');
     }
-    if (extractedRows !== EXPECTED_TOTAL_ROWS) {
-      errors.push(`Published row count changed: expected ${EXPECTED_TOTAL_ROWS}, found ${extractedRows}`);
+    if (activeRowCount !== EXPECTED_ACTIVE_ROWS) {
+      errors.push(`Published active row count changed: expected ${EXPECTED_ACTIVE_ROWS}, found ${activeRowCount} (total rows: ${extractedRows})`);
     }
 
-    // Fail-Closed: If any expired-scheme discrepancy exists, or any extraction error occurred, mark success: false,
-    // unless explicitly configured to exclude expired schemes and publish only valid active schemes.
-    const allowValid = Boolean(context.excludeExpiredSchemes || context.allowValidSchemes);
-    const expectedValid = hasExpiredSchemeDiscrepancy ? (EXPECTED_TOTAL_ROWS - blockedSchemes.length) : EXPECTED_TOTAL_ROWS;
-    const success = errors.length === 0 && (!hasExpiredSchemeDiscrepancy || allowValid) && validRows === expectedValid;
+    const success = errors.length === 0 &&
+      (!hasExpiredSchemeDiscrepancy || excludeExpiredSchemes) &&
+      validRows === EXPECTED_ACTIVE_ROWS;
 
     return new ExtractionResult({
       sourceId,
@@ -320,10 +345,14 @@ class UcoRateParser extends BaseRateParser {
       metadata: {
         productScope: 'CALLABLE_RETAIL_DOMESTIC_NRO_BELOW_3_CRORE',
         extractedRows,
+        activeRowCount,
+        expectedActiveRows: EXPECTED_ACTIVE_ROWS,
         validRows,
         blockedRows: blockedSchemes.length,
         blockedSchemes,
         hasExpiredSchemeDiscrepancy,
+        excludedExpiredSchemes: excludeExpiredSchemes,
+        yieldColumnIndex: colYield,
         customerTypes: ['REGULAR', 'SENIOR_CITIZEN'],
         seniorRatesInferred: false,
         nonCallableRatesIncluded: false,
@@ -336,4 +365,5 @@ module.exports = {
   UcoRateParser,
   normalizeTenureLabel,
   EXPECTED_TOTAL_ROWS,
+  EXPECTED_ACTIVE_ROWS,
 };

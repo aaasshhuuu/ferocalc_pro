@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/models/bank.dart';
 import '../../core/models/discovery_models.dart';
 import '../../core/widgets/custom_bottom_nav.dart';
 import '../../features/admin/data/models/staged_candidate.dart';
@@ -459,8 +460,14 @@ final GoRouter appRouter = GoRouter(
       path: '/bank/:name',
       name: 'bankDetail',
       builder: (context, state) {
-        final bankName = state.pathParameters['name'] ?? '';
-        return BankDetailScreen(bankName: Uri.decodeComponent(bankName));
+        final bankName = Uri.decodeComponent(state.pathParameters['name'] ?? '');
+        final bankId = state.uri.queryParameters['bankId'];
+        final bank = state.extra is Bank ? state.extra as Bank : null;
+        return BankDetailScreen(
+          bankName: bankName,
+          bankId: bankId,
+          bank: bank,
+        );
       },
     ),
 

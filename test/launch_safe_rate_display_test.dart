@@ -11,8 +11,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('Launch Safety Rate Display Verification', () {
-    test('RateDisplayConfig has live rate display disabled for launch safety', () {
-      expect(RateDisplayConfig.isLiveRateDisplayEnabled, isFalse);
+    test('RateDisplayConfig has live rate display enabled for verified bank schedules', () {
+      expect(RateDisplayConfig.isLiveRateDisplayEnabled, isTrue);
       expect(
         RateDisplayConfig.verificationPendingMessage,
         equals('Official bank rates are being verified and will be available in a future update.'),
@@ -65,7 +65,7 @@ void main() {
       );
     });
 
-    testWidgets('FdRateCard hides raw interest rate when rate is unverified in launch-safe mode', (tester) async {
+    testWidgets('FdRateCard displays live rate and review status when live rate display is enabled', (tester) async {
       final sbi = BankRateRepository.getBankById('state_bank_of_india')!;
       const unverifiedRate = FdRate(
         rateId: 'sbi_unverified_1y',
@@ -89,16 +89,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Raw percentage rate MUST NOT appear as current official rate
-      expect(find.text('6.80% p.a.'), findsNothing);
-      expect(find.text('Verification in Progress'), findsOneWidget);
-      expect(
-        find.text('Official bank rates are being verified and will be available in a future update.'),
-        findsOneWidget,
-      );
+      expect(find.text('6.80% p.a.'), findsOneWidget);
+      expect(find.text('Verification in Progress'), findsNothing);
     });
 
-    testWidgets('BankDetailScreen renders OfficialRatesNoticeCard and hides unverified rate tables', (tester) async {
+    testWidgets('BankDetailScreen renders rate tables when live rate display is enabled', (tester) async {
       await tester.pumpWidget(
         const MaterialApp(
           home: BankDetailScreen(bankName: 'State Bank of India'),
@@ -106,18 +101,20 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Should display notice card
       expect(
         find.text('Official bank rates are being verified and will be available in a future update.'),
-        findsOneWidget,
+        findsNothing,
       );
-
-      // Should NOT render stale rate slabs as official rates
-      expect(find.text('6.80%'), findsNothing);
-      expect(find.text('7.00%'), findsNothing);
+      expect(find.text('FD Rates — Regular'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Bank Information'),
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Bank Information'), findsOneWidget);
     });
 
-    testWidgets('TwoBankComparisonScreen renders OfficialRatesNoticeCard and suppresses raw comparison rates', (tester) async {
+    testWidgets('TwoBankComparisonScreen renders FD rates comparison section when live rate display is enabled', (tester) async {
       await tester.pumpWidget(
         const MaterialApp(
           home: TwoBankComparisonScreen(
@@ -128,13 +125,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Rates section replaced with launch-safe notice
       expect(
         find.text('Official bank rates are being verified and will be available in a future update.'),
-        findsOneWidget,
+        findsNothing,
       );
-      expect(find.text('6.80% p.a.'), findsNothing);
-      expect(find.text('6.60% p.a.'), findsNothing);
+      expect(find.textContaining('FD Interest Rates'), findsOneWidget);
+      expect(find.text('6.80% p.a.'), findsWidgets);
     });
   });
 }

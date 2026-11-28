@@ -1,7 +1,6 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -21,8 +20,16 @@ import '../../../../core/widgets/verified_rate_badge.dart';
 
 class BankDetailScreen extends StatefulWidget {
 
-  const BankDetailScreen({Key? key, required this.bankName}) : super(key: key);
+  const BankDetailScreen({
+    Key? key,
+    required this.bankName,
+    this.bankId,
+    this.bank,
+  }) : super(key: key);
+
   final String bankName;
+  final String? bankId;
+  final Bank? bank;
 
   /// Safely normalizes a bank website URL into a valid Uri.
   static Uri? normalizeWebsiteUri(String? rawUrl) {
@@ -93,6 +100,17 @@ class BankDetailScreen extends StatefulWidget {
 
 class _BankDetailScreenState extends State<BankDetailScreen> {
   List<VerifiedFdRate> _verifiedRates = [];
+  Bank? _fetchedBank;
+  bool _isLoadingVerified = true;
+  String? _verifiedError;
+
+  String _selectedTierFilter = 'ALL'; // 'ALL', 'REGULAR', 'SENIOR_CITIZEN', 'SUPER_SENIOR_CITIZEN'
+  String _selectedCallableFilter = 'ALL'; // 'ALL', 'CALLABLE', 'NON_CALLABLE'
+
+  static const List<String> _monthAbbr = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
 
   @override
   void initState() {
@@ -100,116 +118,267 @@ class _BankDetailScreenState extends State<BankDetailScreen> {
     _loadVerifiedRates();
   }
 
-  Future<void> _loadVerifiedRates() async {
-    try {
-      final res = await VerifiedRateService.fetchAll(isCallable: null);
-      if (mounted) {
-        if (!res.hasError) {
-          final query = widget.bankName.toLowerCase().trim();
-          final matched = res.rates.where((r) {
-            final rName = r.bankName.toLowerCase();
-            final rShort = r.bankShortName.toLowerCase();
-            return rName == query ||
-                rShort == query ||
-                query.contains(rShort) ||
-                query.contains(rName) ||
-                rName.contains(query);
-          }).toList();
+  String _normalizeKey(String input) =>
+      input.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
 
-          setState(() {
-            _verifiedRates = matched;
-          });
-        } else {
-          setState(() {
-            _verifiedRates = [];
-          });
+  bool _matchesBankQuery(String candidateName, String candidateShortName, String query) {
+    final normQuery = _normalizeKey(query);
+    if (normQuery.isEmpty) return false;
+    final normName = _normalizeKey(candidateName);
+    final normShort = _normalizeKey(candidateShortName);
+    return normName == normQuery ||
+        normShort == normQuery ||
+        (normShort.isNotEmpty && normQuery.contains(normShort)) ||
+        (normName.isNotEmpty && normQuery.contains(normName)) ||
+        (normQuery.isNotEmpty && normName.contains(normQuery));
+  }
+
+  Future<void> _loadVerifiedRates() async {
+    if (mounted) {
+      setState(() {
+        _isLoadingVerified = true;
+        _verifiedError = null;
+      });
+    }
+
+    try {
+      String? resolvedBankId = widget.bankId?.trim().isNotEmpty == true
+          ? widget.bankId!.trim()
+          : (widget.bank?.id.trim().isNotEmpty == true ? widget.bank!.id.trim() : null);
+
+      Bank? matchedBank = widget.bank;
+
+      // Always resolve bank metadata if missing so deep links like /bank/Unity%20Small%20Finance%20Bank
+      // without ?bankId=... still look up the exact backend UUID for fetchByBank(bankId, isCallable: null).
+      if (resolvedBankId == null || matchedBank == null) {
+        final banks = await VerifiedRateService.fetchBanks();
+        if (banks.isNotEmpty) {
+          for (final b in banks) {
+            if (resolvedBankId != null && b.id == resolvedBankId) {
+              matchedBank = b;
+              break;
+            }
+            if (_matchesBankQuery(b.name, b.shortName, widget.bankName)) {
+              matchedBank = b;
+              resolvedBankId ??= b.id;
+              break;
+            }
+          }
         }
+      }
+
+      List<VerifiedFdRate> loadedRates = [];
+      String? errMessage;
+
+      if (resolvedBankId != null && resolvedBankId.isNotEmpty) {
+        final byBankRes = await VerifiedRateService.fetchByBank(
+          resolvedBankId,
+          isCallable: null,
+        );
+        if (!byBankRes.hasError) {
+          loadedRates = byBankRes.rates;
+        } else {
+          errMessage = byBankRes.errorMessage ?? byBankRes.note;
+        }
+      }
+
+      // If no bankId was available (or offline/test fallback) and no error blocked the request,
+      // check fetchAll(isCallable: null) by name/shortName match as secondary lookup.
+      if (loadedRates.isEmpty && (resolvedBankId == null || resolvedBankId.isEmpty)) {
+        final allRes = await VerifiedRateService.fetchAll(isCallable: null);
+        if (!allRes.hasError) {
+          loadedRates = allRes.rates
+              .where((r) => _matchesBankQuery(r.bankName, r.bankShortName, widget.bankName))
+              .toList();
+          if (matchedBank == null && loadedRates.isNotEmpty) {
+            matchedBank = loadedRates.first.toBank();
+          }
+        } else {
+          errMessage ??= allRes.errorMessage ?? allRes.note;
+        }
+      }
+
+      if (mounted) {
+        setState(() {
+          _fetchedBank = matchedBank ?? _fetchedBank;
+          _verifiedRates = loadedRates;
+          _isLoadingVerified = false;
+          _verifiedError = loadedRates.isEmpty ? errMessage : null;
+        });
       }
     } catch (_) {
       if (mounted) {
         setState(() {
-          _verifiedRates = [];
+          _isLoadingVerified = false;
+          _verifiedError = 'Could not load verified schedule for ${widget.bankName}.';
         });
       }
     }
   }
 
+  BankType _inferBankType(String name, BankInfo? legacyBank) {
+    final raw = '${legacyBank?.type ?? ''} $name'.toLowerCase();
+    if (raw.contains('small finance') || raw.contains('sfb')) {
+      return BankType.smallFinance;
+    }
+    if (raw.contains('public') ||
+        raw.contains('state bank') ||
+        raw.contains('union bank') ||
+        raw.contains('central bank') ||
+        raw.contains('punjab national') ||
+        raw.contains('bank of baroda') ||
+        raw.contains('canara bank') ||
+        raw.contains('indian bank') ||
+        raw.contains('uco bank')) {
+      return BankType.public;
+    }
+    if (raw.contains('foreign')) return BankType.foreign;
+    if (raw.contains('cooperative') || raw.contains('co-operative')) {
+      return BankType.cooperativeBank;
+    }
+    if (raw.contains('payment')) return BankType.paymentBank;
+    return BankType.private;
+  }
+
+  String _deriveShortName(String name) {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return 'BANK';
+    final parts = trimmed.split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    if (parts.length == 1) return parts.first.toUpperCase();
+    return parts.first.toUpperCase();
+  }
+
+  Bank _resolveEffectiveBank(BankInfo? legacyBank) {
+    if (_fetchedBank != null) return _fetchedBank!;
+    if (widget.bank != null) return widget.bank!;
+
+    final slugId = widget.bankName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_');
+    final repoBank = (widget.bankId != null ? BankRateRepository.getBankById(widget.bankId!) : null) ??
+        BankRateRepository.getBankById(slugId) ??
+        (legacyBank != null
+            ? BankRateRepository.getBankById(legacyBank.name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_'))
+            : null);
+    if (repoBank != null) return repoBank;
+
+    final fallbackName = (legacyBank != null && legacyBank.name.isNotEmpty)
+        ? legacyBank.name
+        : (widget.bankName.isNotEmpty ? widget.bankName : 'Bank Details');
+    final resolvedId = (widget.bankId != null && widget.bankId!.trim().isNotEmpty)
+        ? widget.bankId!.trim()
+        : slugId;
+    final fallbackSite = (legacyBank != null && legacyBank.website.isNotEmpty)
+        ? legacyBank.website
+        : (_verifiedRates.isNotEmpty
+            ? (_verifiedRates.first.sourceUrl ??
+                (_verifiedRates.first.bankSourceDomain != null
+                    ? 'https://${_verifiedRates.first.bankSourceDomain}'
+                    : null))
+            : null);
+
+    return Bank(
+      id: resolvedId,
+      name: fallbackName,
+      shortName: _deriveShortName(fallbackName),
+      type: _inferBankType(fallbackName, legacyBank),
+      status: BankStatus.active,
+      officialWebsite: fallbackSite,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    // Try new model first, fall back to legacy
     final legacyBank = BankDataService.getBankByName(widget.bankName);
+    final bank = _resolveEffectiveBank(legacyBank);
     const gold = Color(0xFFC9A96E);
 
-    if (legacyBank == null) {
-      return const Scaffold(
-        appBar: CustomAppBar(title: 'Bank Not Found'),
-        body: Center(child: Text('Bank details could not be found.')),
-      );
-    }
-
-    // Find the new Bank model
-    final bankId = widget.bankName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '_');
-    final bank = BankRateRepository.getBankById(bankId);
-    final allRates = bank != null ? BankRateRepository.getRatesForBank(bankId) : <FdRate>[];
-    // Default display shows callable rates only (preserving product clarity and preventing mixed slabs)
-    final callableRates = allRates.where((r) => r.prematureWithdrawalAllowed).toList();
+    final repoBankId = (legacyBank?.name ?? widget.bankName)
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]'), '_');
+    final repoBank = BankRateRepository.getBankById(repoBankId);
+    final allLegacyRates = repoBank != null ? BankRateRepository.getRatesForBank(repoBankId) : <FdRate>[];
+    final callableRates = allLegacyRates.where((r) => r.prematureWithdrawalAllowed).toList();
     final regularRates = callableRates.where((r) => r.customerType == CustomerType.regular).toList();
     final seniorRates = callableRates.where((r) => r.customerType == CustomerType.seniorCitizen).toList();
-
-    // Preserve non-callable support in dedicated distinct section
-    final nonCallableRates = allRates.where((r) => !r.prematureWithdrawalAllowed).toList();
+    final nonCallableRates = allLegacyRates.where((r) => !r.prematureWithdrawalAllowed).toList();
     final nonCallableRegularRates = nonCallableRates.where((r) => r.customerType == CustomerType.regular).toList();
     final nonCallableSeniorRates = nonCallableRates.where((r) => r.customerType == CustomerType.seniorCitizen).toList();
 
+    final displayName = bank.name;
+
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: CustomAppBar(title: legacyBank.name),
+      appBar: CustomAppBar(title: displayName),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 800),
           child: ListView(
             padding: Responsive.screenPadding(context),
             children: [
-              _buildHeader(context, legacyBank, bank, gold).animate().fade(),
+              _buildHeader(context, legacyBank, bank, gold),
               const SizedBox(height: 24),
               if (!RateDisplayConfig.isLiveRateDisplayEnabled) ...[
                 OfficialRatesNoticeCard(
-                  bankName: legacyBank.name,
-                  officialWebsiteUrl: legacyBank.website,
+                  bankName: displayName,
+                  officialWebsiteUrl: bank.officialWebsite ?? legacyBank?.website,
                   onOpenCalculator: () => context.push('/calculator/fd'),
-                ).animate().fade(delay: 100.ms),
+                ),
               ] else ...[
-                if (_verifiedRates.isNotEmpty) ...[
-                  _buildVerifiedRatesCard(context, _verifiedRates, gold).animate().fade(delay: 50.ms),
-                  const SizedBox(height: 24),
-                  Text(
-                    'Reference Historical Rates (Unverified)',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: Theme.of(context).textTheme.bodyLarge?.color,
+                if (_isLoadingVerified && _verifiedRates.isEmpty) ...[
+                  GlassmorphicCard(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 28),
+                      child: Column(
+                        children: [
+                          const CircularProgressIndicator(color: Color(0xFF10B981)),
+                          const SizedBox(height: 12),
+                          Text(
+                            'Loading official FD rate schedule...',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: Theme.of(context).textTheme.bodySmall?.color,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                  const SizedBox(height: 12),
-                ],
-                _buildRateTable(context, 'FD Rates — Regular', regularRates, gold).animate().fade(delay: 100.ms),
-                const SizedBox(height: 16),
-                _buildRateTable(context, 'FD Rates — Senior Citizen', seniorRates, gold).animate().fade(delay: 200.ms),
-                if (nonCallableRegularRates.isNotEmpty) ...[
                   const SizedBox(height: 24),
-                  _buildRateTable(context, 'FD Rates — Non-Callable (No Premature Withdrawal)', nonCallableRegularRates, gold).animate().fade(delay: 220.ms),
+                ] else if (_verifiedRates.isNotEmpty) ...[
+                  _buildVerifiedRatesCard(context, _verifiedRates, gold),
+                  const SizedBox(height: 24),
+                ] else ...[
+                  _buildVerifiedEmptyOrErrorBanner(context, bank, gold),
+                  if (legacyBank != null && allLegacyRates.isNotEmpty) ...[
+                    const SizedBox(height: 20),
+                    Text(
+                      'Reference Historical Rates (Unverified)',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: Theme.of(context).textTheme.bodyLarge?.color,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    _buildRateTable(context, 'FD Rates — Regular', regularRates, gold),
+                    const SizedBox(height: 16),
+                    _buildRateTable(context, 'FD Rates — Senior Citizen', seniorRates, gold),
+                    if (nonCallableRegularRates.isNotEmpty) ...[
+                      const SizedBox(height: 24),
+                      _buildRateTable(context, 'FD Rates — Non-Callable (No Premature Withdrawal)', nonCallableRegularRates, gold),
+                    ],
+                    if (nonCallableSeniorRates.isNotEmpty) ...[
+                      const SizedBox(height: 16),
+                      _buildRateTable(context, 'FD Rates — Non-Callable Senior Citizen', nonCallableSeniorRates, gold),
+                    ],
+                    const SizedBox(height: 24),
+                    _buildDataDisclaimer(context),
+                  ],
                 ],
-                if (nonCallableSeniorRates.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  _buildRateTable(context, 'FD Rates — Non-Callable Senior Citizen', nonCallableSeniorRates, gold).animate().fade(delay: 240.ms),
-                ],
-                const SizedBox(height: 24),
-                _buildDataDisclaimer(context).animate().fade(delay: 250.ms),
               ],
               const SizedBox(height: 24),
-              _buildBankInfo(context, legacyBank, bank, gold).animate().fade(delay: 300.ms),
+              _buildBankInfo(context, legacyBank, bank, gold),
               const SizedBox(height: 24),
-              _buildQuickActions(context, gold, bank).animate().fade(delay: 400.ms),
+              _buildQuickActions(context, gold, bank),
               const SizedBox(height: 48),
             ],
           ),
@@ -218,7 +387,10 @@ class _BankDetailScreenState extends State<BankDetailScreen> {
     );
   }
 
-  Widget _buildHeader(BuildContext context, BankInfo legacyBank, Bank? bank, Color gold) {
+  Widget _buildHeader(BuildContext context, BankInfo? legacyBank, Bank bank, Color gold) {
+    final established = legacyBank?.established ?? bank.established ?? '';
+    final headquarters = legacyBank?.headquarters ?? bank.headquarters ?? '';
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
@@ -236,7 +408,7 @@ class _BankDetailScreenState extends State<BankDetailScreen> {
         Semantics(
           header: true,
           child: Text(
-            legacyBank.name,
+            bank.name,
             style: TextStyle(
               fontSize: Responsive.isCompact(context) ? 22 : 28,
               fontWeight: FontWeight.bold,
@@ -246,23 +418,22 @@ class _BankDetailScreenState extends State<BankDetailScreen> {
           ),
         ),
         const SizedBox(height: 8),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 8,
+          runSpacing: 6,
           children: [
-            _buildBadge(bank?.typeLabel ?? legacyBank.type.toUpperCase(), Theme.of(context).primaryColor),
-            if (legacyBank.headquarters.isNotEmpty) ...[
-              const SizedBox(width: 8),
-              _buildBadge(legacyBank.headquarters, Colors.blueGrey),
-            ],
+            _buildBadge(bank.typeLabel, Theme.of(context).primaryColor),
+            if (headquarters.isNotEmpty)
+              _buildBadge(headquarters, Colors.blueGrey),
           ],
         ),
         const SizedBox(height: 8),
-        // Only show real data
-        if (legacyBank.established.isNotEmpty || legacyBank.headquarters.isNotEmpty)
+        if (established.isNotEmpty || headquarters.isNotEmpty)
           Text(
             [
-              if (legacyBank.established.isNotEmpty) 'Est. ${legacyBank.established}',
-              if (legacyBank.headquarters.isNotEmpty) legacyBank.headquarters,
+              if (established.isNotEmpty) 'Est. $established',
+              if (headquarters.isNotEmpty) headquarters,
             ].join(' \u2022 '),
             style: TextStyle(color: Theme.of(context).textTheme.bodySmall?.color),
           ),
@@ -397,16 +568,139 @@ class _BankDetailScreenState extends State<BankDetailScreen> {
     );
   }
 
-  Widget _buildVerifiedRatesCard(BuildContext context, List<VerifiedFdRate> rates, Color gold) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final firstRate = rates.first;
-    final officialDomain = firstRate.bankSourceDomain ?? 'official bank website';
-    final verifiedDateStr = firstRate.verifiedAt != null
-        ? '${firstRate.verifiedAt!.day}/${firstRate.verifiedAt!.month}/${firstRate.verifiedAt!.year}'
-        : 'Recent';
+  String _formatDate(DateTime dt) =>
+      '${dt.day.toString().padLeft(2, '0')} ${_monthAbbr[dt.month - 1]} ${dt.year}';
 
-    final regularRates = rates.where((r) => r.customerType == VerifiedCustomerType.regular).toList();
-    final seniorRates = rates.where((r) => r.customerType == VerifiedCustomerType.seniorCitizen).toList();
+  int _tenureSortKey(VerifiedFdRate r) {
+    if (r.tenureDomain == TenureDomain.days) {
+      return r.minTenureDays ?? 0;
+    }
+    final minY = r.minYears ?? 0;
+    final minM = r.minMonths ?? 0;
+    final minD = r.minDaysCal ?? 0;
+    return minY * 366 + minM * 31 + minD;
+  }
+
+  List<VerifiedFdRate> _sortVerifiedSlabs(List<VerifiedFdRate> slabs) {
+    final sorted = [...slabs];
+    sorted.sort((a, b) {
+      final keyCmp = _tenureSortKey(a).compareTo(_tenureSortKey(b));
+      if (keyCmp != 0) return keyCmp;
+      return b.interestRate.compareTo(a.interestRate);
+    });
+    return sorted;
+  }
+
+  Widget _buildVerifiedEmptyOrErrorBanner(BuildContext context, Bank bank, Color gold) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return GlassmorphicCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                _verifiedError != null ? Icons.cloud_off_rounded : Icons.schedule_rounded,
+                color: _verifiedError != null ? Colors.orangeAccent : gold,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  _verifiedError != null
+                      ? 'Verified Schedule Temporarily Unavailable'
+                      : 'Verified Schedule Awaiting Slabs',
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                ),
+              ),
+              TextButton.icon(
+                onPressed: _loadVerifiedRates,
+                icon: const Icon(Icons.refresh, size: 16, color: Color(0xFF10B981)),
+                label: const Text('Retry', style: TextStyle(color: Color(0xFF10B981))),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            _verifiedError ??
+                'No active verified FD slabs have been published for ${bank.name} yet.',
+            style: TextStyle(
+              fontSize: 12.5,
+              color: isDark ? Colors.white60 : Colors.black54,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildVerifiedRatesCard(BuildContext context, List<VerifiedFdRate> allRates, Color gold) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final firstRate = allRates.first;
+    final officialDomain = firstRate.bankSourceDomain ?? 'official bank website';
+    final effectiveStr = _formatDate(firstRate.effectiveFrom);
+    final verifiedStr = firstRate.verifiedAt != null ? _formatDate(firstRate.verifiedAt!) : null;
+
+    final hasCallable = allRates.any((r) => r.isCallable);
+    final hasNonCallable = allRates.any((r) => !r.isCallable);
+    final hasSuperSenior = allRates.any((r) => r.customerType == VerifiedCustomerType.superSeniorCitizen);
+
+    final filtered = allRates.where((r) {
+      if (_selectedTierFilter == 'REGULAR' && r.customerType != VerifiedCustomerType.regular) {
+        return false;
+      }
+      if (_selectedTierFilter == 'SENIOR_CITIZEN' && r.customerType != VerifiedCustomerType.seniorCitizen) {
+        return false;
+      }
+      if (_selectedTierFilter == 'SUPER_SENIOR_CITIZEN' && r.customerType != VerifiedCustomerType.superSeniorCitizen) {
+        return false;
+      }
+      if (_selectedCallableFilter == 'CALLABLE' && !r.isCallable) return false;
+      if (_selectedCallableFilter == 'NON_CALLABLE' && r.isCallable) return false;
+      return true;
+    }).toList();
+
+    final tierOrder = [
+      VerifiedCustomerType.regular,
+      VerifiedCustomerType.seniorCitizen,
+      VerifiedCustomerType.superSeniorCitizen,
+      VerifiedCustomerType.staff,
+      VerifiedCustomerType.nre,
+      VerifiedCustomerType.nro,
+    ];
+
+    final List<({String title, List<VerifiedFdRate> slabs})> groupedSections = [];
+    for (final tier in tierOrder) {
+      final tierRates = filtered.where((r) => r.customerType == tier).toList();
+      if (tierRates.isEmpty) continue;
+      final callableTier = _sortVerifiedSlabs(tierRates.where((r) => r.isCallable).toList());
+      final nonCallableTier = _sortVerifiedSlabs(tierRates.where((r) => !r.isCallable).toList());
+      if (callableTier.isNotEmpty) {
+        groupedSections.add((
+          title: '${tier.displayLabel} \u2022 Callable',
+          slabs: callableTier,
+        ),);
+      }
+      if (nonCallableTier.isNotEmpty) {
+        groupedSections.add((
+          title: '${tier.displayLabel} \u2022 Non-Callable',
+          slabs: nonCallableTier,
+        ),);
+      }
+    }
+
+    final tierFilters = <({String label, String value})>[
+      (label: 'All Tiers', value: 'ALL'),
+      (label: 'Regular', value: 'REGULAR'),
+      (label: 'Senior Citizen', value: 'SENIOR_CITIZEN'),
+      if (hasSuperSenior || _selectedTierFilter == 'SUPER_SENIOR_CITIZEN')
+        (label: 'Super Senior Citizen', value: 'SUPER_SENIOR_CITIZEN'),
+    ];
+
+    final callableFilters = <({String label, String value})>[
+      (label: 'All Deposits', value: 'ALL'),
+      (label: 'Callable', value: 'CALLABLE'),
+      (label: 'Non-Callable', value: 'NON_CALLABLE'),
+    ];
 
     return GlassmorphicCard(
       child: Column(
@@ -430,7 +724,9 @@ class _BankDetailScreenState extends State<BankDetailScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Directly sourced from $officialDomain \u2022 Verified on $verifiedDateStr',
+                      verifiedStr != null
+                          ? 'Source: $officialDomain \u2022 Eff. $effectiveStr \u2022 Verified $verifiedStr'
+                          : 'Source: $officialDomain \u2022 Eff. $effectiveStr',
                       style: const TextStyle(
                         fontSize: 11,
                         color: Color(0xFF10B981),
@@ -448,38 +744,116 @@ class _BankDetailScreenState extends State<BankDetailScreen> {
                 ),
             ],
           ),
-          const SizedBox(height: 16),
-          if (regularRates.isNotEmpty) ...[
-            Text(
-              'Regular Depositors',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.bold,
-                color: isDark ? Colors.white70 : Colors.black87,
+          const SizedBox(height: 12),
+
+          // Customer Tier Filter Chips
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: tierFilters.map((f) {
+                final selected = _selectedTierFilter == f.value;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    key: ValueKey('bank_detail_tier_${f.value}'),
+                    label: Text(f.label, style: const TextStyle(fontSize: 11.5)),
+                    visualDensity: VisualDensity.compact,
+                    selected: selected,
+                    selectedColor: const Color(0xFF10B981).withValues(alpha: 0.2),
+                    labelStyle: TextStyle(
+                      color: selected
+                          ? const Color(0xFF10B981)
+                          : (isDark ? Colors.white70 : Colors.black87),
+                      fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+                    ),
+                    onSelected: (_) => setState(() => _selectedTierFilter = f.value),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+
+          // Callable vs Non-Callable Filter Chips
+          if (hasCallable || hasNonCallable) ...[
+            const SizedBox(height: 6),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: callableFilters.map((f) {
+                  final selected = _selectedCallableFilter == f.value;
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      key: ValueKey('bank_detail_callable_${f.value}'),
+                      label: Text(f.label, style: const TextStyle(fontSize: 11.5)),
+                      visualDensity: VisualDensity.compact,
+                      selected: selected,
+                      selectedColor: gold.withValues(alpha: 0.2),
+                      labelStyle: TextStyle(
+                        color: selected ? gold : (isDark ? Colors.white70 : Colors.black87),
+                        fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+                      ),
+                      onSelected: (_) => setState(() => _selectedCallableFilter = f.value),
+                    ),
+                  );
+                }).toList(),
               ),
             ),
-            const SizedBox(height: 8),
-            _buildVerifiedTable(context, regularRates, gold),
-            const SizedBox(height: 16),
           ],
-          if (seniorRates.isNotEmpty) ...[
-            Text(
-              'Senior Citizens',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.bold,
-                color: isDark ? Colors.white70 : Colors.black87,
+
+          const SizedBox(height: 14),
+          if (groupedSections.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: Center(
+                child: Text(
+                  'No verified slabs match the selected customer tier or callability filter.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: isDark ? Colors.white54 : Colors.black54,
+                  ),
+                ),
               ),
-            ),
-            const SizedBox(height: 8),
-            _buildVerifiedTable(context, seniorRates, gold),
-          ],
+            )
+          else
+            ...groupedSections.map((sec) => Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        sec.title,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.bold,
+                          color: isDark ? Colors.white70 : Colors.black87,
+                        ),
+                      ),
+                      Text(
+                        '${sec.slabs.length} ${sec.slabs.length == 1 ? 'slab' : 'slabs'}',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: isDark ? Colors.white54 : Colors.black54,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  _buildVerifiedTable(context, sec.slabs, gold),
+                ],
+              ),
+            ),),
         ],
       ),
     );
   }
 
   Widget _buildVerifiedTable(BuildContext context, List<VerifiedFdRate> rates, Color gold) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final maxRate = rates.map((r) => r.interestRate).reduce(max);
     final hasSpecialScheme = rates.any((r) =>
         r.rateCategory == RateCategory.specialScheme ||
@@ -501,9 +875,9 @@ class _BankDetailScreenState extends State<BankDetailScreen> {
                 verticalInside: BorderSide(color: Theme.of(context).dividerColor),
               ),
               columnWidths: const {
-                0: FlexColumnWidth(2),
-                1: FlexColumnWidth(1.5),
-                2: FlexColumnWidth(2),
+                0: FlexColumnWidth(2.3),
+                1: FlexColumnWidth(1.4),
+                2: FlexColumnWidth(1.8),
               },
               children: [
                 TableRow(
@@ -511,7 +885,7 @@ class _BankDetailScreenState extends State<BankDetailScreen> {
                   children: [
                     _buildTableCell(context, 'Tenure', isHeader: true),
                     _buildTableCell(context, 'Rate', isHeader: true),
-                    _buildTableCell(context, 'Status', isHeader: true),
+                    _buildTableCell(context, 'Terms', isHeader: true),
                   ],
                 ),
                 ...rates.map((rate) {
@@ -523,14 +897,14 @@ class _BankDetailScreenState extends State<BankDetailScreen> {
                     decoration: isHighest ? BoxDecoration(color: gold.withValues(alpha: 0.08)) : null,
                     children: [
                       Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
                               rate.tenureDescription,
                               style: TextStyle(
-                                fontSize: 13,
+                                fontSize: 12.5,
                                 fontWeight: isHighest ? FontWeight.bold : FontWeight.w500,
                                 color: isHighest ? gold : null,
                               ),
@@ -559,30 +933,43 @@ class _BankDetailScreenState extends State<BankDetailScreen> {
                       ),
                       _buildTableCell(context, '${rate.interestRate.toStringAsFixed(2)}% p.a.', isHighlight: isHighest, gold: gold),
                       Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: isSpecial
-                              ? Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    const VerifiedRateBadge(showLabel: true),
-                                    if (rate.reviewNotes != null && rate.reviewNotes!.isNotEmpty) ...[
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        rate.reviewNotes!,
-                                        style: const TextStyle(
-                                          fontSize: 8,
-                                          fontStyle: FontStyle.italic,
-                                          color: Color(0xFF8B5CF6),
-                                        ),
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ],
-                                  ],
-                                )
-                              : const VerifiedRateBadge(showLabel: true),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              rate.compoundingFrequency.displayLabel,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: isDark ? Colors.white70 : Colors.black87,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              rate.isCallable ? 'Callable' : 'Non-Callable',
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: rate.isCallable
+                                    ? const Color(0xFF10B981)
+                                    : Colors.orangeAccent,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                            if (rate.reviewNotes != null && rate.reviewNotes!.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                rate.reviewNotes!,
+                                style: const TextStyle(
+                                  fontSize: 8.5,
+                                  fontStyle: FontStyle.italic,
+                                  color: Color(0xFF8B5CF6),
+                                ),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ],
                         ),
                       ),
                     ],
@@ -617,10 +1004,10 @@ class _BankDetailScreenState extends State<BankDetailScreen> {
     );
   }
 
-  Widget _buildBankInfo(BuildContext context, BankInfo legacyBank, Bank? bank, Color gold) {
-    final websiteUrl = (bank?.officialWebsite != null && bank!.officialWebsite!.isNotEmpty)
-        ? bank.officialWebsite!
-        : legacyBank.website;
+  Widget _buildBankInfo(BuildContext context, BankInfo? legacyBank, Bank bank, Color gold) {
+    final websiteUrl = (legacyBank != null && legacyBank.website.isNotEmpty)
+        ? legacyBank.website
+        : (bank.officialWebsite ?? '');
 
     return GlassmorphicCard(
       child: Column(
@@ -628,11 +1015,11 @@ class _BankDetailScreenState extends State<BankDetailScreen> {
         children: [
           Text('Bank Information', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Theme.of(context).textTheme.bodyLarge?.color)),
           const SizedBox(height: 16),
-          if (legacyBank.minFdAmount > 0)
+          if (legacyBank != null && legacyBank.minFdAmount > 0)
             _buildInfoRow(context, Icons.money, 'Min FD Amount', '\u20B9${legacyBank.minFdAmount}'),
-          if (legacyBank.maxFdTenure.isNotEmpty)
+          if (legacyBank != null && legacyBank.maxFdTenure.isNotEmpty)
             _buildInfoRow(context, Icons.calendar_today, 'Max Tenure', legacyBank.maxFdTenure),
-          if (legacyBank.customerCare.isNotEmpty)
+          if (legacyBank != null && legacyBank.customerCare.isNotEmpty)
             _buildInfoRow(context, Icons.support_agent, 'Customer Care', legacyBank.customerCare, color: gold),
           if (websiteUrl.isNotEmpty)
             _buildInfoRow(
@@ -644,9 +1031,9 @@ class _BankDetailScreenState extends State<BankDetailScreen> {
               color: gold,
               onTap: () => BankDetailScreen.launchBankWebsite(context, websiteUrl),
             ),
-          if (legacyBank.totalBranches.isNotEmpty)
+          if (legacyBank != null && legacyBank.totalBranches.isNotEmpty)
             _buildInfoRow(context, Icons.location_city, 'Branches', legacyBank.totalBranches),
-          if (legacyBank.established.isNotEmpty)
+          if (legacyBank != null && legacyBank.established.isNotEmpty)
             _buildInfoRow(context, Icons.history, 'Established', legacyBank.established),
         ],
       ),

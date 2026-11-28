@@ -14,6 +14,49 @@ const SOURCE_URL = 'https://www.centralbank.bank.in/en/interest-rates-on-deposit
 const EXPECTED_STANDARD_ROWS = 12;
 const EXPECTED_SPECIAL_SCHEMES = 3;
 
+function isValidIsoDate(iso) {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return false;
+  const [y, m, d] = iso.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && (dt.getUTCMonth() + 1) === m && dt.getUTCDate() === d;
+}
+
+function isPlausibleRate(value) {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 20;
+}
+
+function parseTablesWithPrecedingContext(html) {
+  const entries = [];
+  const tableRegex = /<table[^>]*>([\s\S]*?)<\/table>/gi;
+  let prevEnd = 0;
+  let match;
+
+  while ((match = tableRegex.exec(html)) !== null) {
+    const parsed = parseHtmlTables(match[0]);
+    if (parsed.length > 0) {
+      const ctxStart = Math.max(prevEnd, match.index - 500);
+      const contextText = cleanCellText(html.slice(ctxStart, match.index)).toLowerCase();
+      entries.push({ rows: parsed[0], contextText });
+    }
+    prevEnd = match.index + match[0].length;
+  }
+
+  return entries;
+}
+
+function isBulkTable(flat, ctx = '') {
+  return flat.includes('rs. 3 cr to rs. 10 cr') ||
+    flat.includes('above 10 crores') ||
+    ctx.includes('3 crore to rs. 10 crore') ||
+    ctx.includes('above ₹10 crore') ||
+    ctx.includes('above rs. 10 crore') ||
+    ctx.includes('bulk deposit');
+}
+
+function isNonCallableTable(flat, ctx = '') {
+  return /non[\s-]*callable/i.test(flat) || /non[\s-]*callable/i.test(ctx);
+}
+
 function normalizeTenureLabel(raw) {
   return String(raw || '')
     .replace(/[–—−]/g, '-')
@@ -106,51 +149,71 @@ class CentralBankRateParser extends BaseRateParser {
 
     if (!html.trim()) return fail('Source document is empty');
 
-    const tables = parseHtmlTables(html);
-    if (!tables.length) return fail('No HTML tables found on Central Bank of India rate page');
+    const tableEntries = parseTablesWithPrecedingContext(html);
+    if (!tableEntries.length) return fail('No HTML tables found on Central Bank of India rate page');
 
     const errors = [];
 
     // 1. Identify Standard Callable Retail Table (< Rs. 3 Crore)
-    // Anchors: 'Rates for Deposits less than Rs. 3 Crore' and '7 -14 days' and '5 years & above upto 10 years'
-    // Exclude: tables mentioning '3 Cr to Rs. 10 Cr' or 'Non-Callable' or 'GREEN' or 'FLOATING'
-    const standardTable = tables.find((table) => {
-      const flat = table.flat().join(' ').toLowerCase();
-      const hasRetailScope = flat.includes('deposits less than rs. 3 crore') || flat.includes('less than rs. 3 crore as of');
+    // Anchors: 'less than Rs. 3 Crore' (in table or immediate heading) + '7 -14 days' + '5 years & above upto 10 years'
+    // Exclude: bulk tables ('3 Cr to Rs. 10 Cr', 'above 10 crores') and 'Non-Callable'
+    const standardEntry = tableEntries.find((entry) => {
+      const flat = entry.rows.flat().join(' ').toLowerCase();
+      const ctx = entry.contextText;
+      const hasRetailScope = flat.includes('deposits less than rs. 3 crore') ||
+        flat.includes('less than rs. 3 crore as of') ||
+        (ctx.includes('less than rs. 3 crore') && /w\.?e\.?f/i.test(flat));
       const hasTenureRange = flat.includes('7 -14 days') && flat.includes('5 years & above upto 10 years');
-      const isNotBulk = !flat.includes('rs. 3 cr to rs. 10 cr') && !flat.includes('above 10 crores');
-      const isNotNonCallable = !flat.includes('non-callable');
 
-      return hasRetailScope && hasTenureRange && isNotBulk && isNotNonCallable;
+      return hasRetailScope &&
+        hasTenureRange &&
+        !isBulkTable(flat, ctx) &&
+        !isNonCallableTable(flat, ctx);
     });
 
+    const standardTable = standardEntry ? standardEntry.rows : null;
     if (!standardTable) {
-      return fail('Could not identify the standard callable retail table (< Rs. 3 Crore)', tables.length);
+      return fail('Could not identify the standard callable retail table (< Rs. 3 Crore)', tableEntries.length);
     }
 
+    // Dynamically locate the end of the multi-row header in Table 4
+    let stdHeaderEnd = standardTable.findIndex(r =>
+      r.some(c => /annualised\s+yield|rate\s+of\s+interest/i.test(String(c)))
+    );
+    if (stdHeaderEnd === -1) stdHeaderEnd = 2;
+
     // Scoped Effective Date for Standard Retail Table
-    const standardFlat = standardTable.flat().join(' ');
-    const stdDateMatch = standardFlat.match(/w\.?e\.?f\.?\s*(\d{1,2}[./-]\d{1,2}[./-]\d{4})/i);
-    const standardEffectiveFrom = stdDateMatch ? this.parseEffectiveDate(stdDateMatch[1]) : null;
+    const standardHeaderFlat = standardTable.slice(0, stdHeaderEnd + 1).flat().join(' ');
+    const stdDateMatch = standardHeaderFlat.match(/w\.?e\.?f\.?\s*(\d{1,2}[./-]\d{1,2}[./-]\d{4})/i);
+    const parsedStdDate = stdDateMatch ? this.parseEffectiveDate(stdDateMatch[1]) : null;
+    const standardEffectiveFrom = isValidIsoDate(parsedStdDate) ? parsedStdDate : null;
 
     if (!standardEffectiveFrom) {
       errors.push('Missing explicit standard callable retail effective date in table header');
     }
 
     // 2. Identify Callable Special Schemes (333, 444, 555 days)
-    // Table 5: 333 Days (Cent 333 / Cent Yuva)
-    // Table 7: 444 Days (Cent 444)
-    // Table 9: 555 Days (Cent 555)
-    // Each must have 'Callable' header and MUST NOT be 'Non-Callable'
+    // Supports both:
+    // - Consolidated Callable special scheme table (Nov 2026 live page: single 6-row Callable table with 333, 444, 555)
+    // - Legacy per-scheme 3-row Callable tables (Tables 5, 7, 9)
+    // Strictly excludes Non-Callable (> 1 Cr) and Bulk (3-10 Cr) special scheme tables.
     function findCallableSpecialTable(days) {
-      return tables.find((t) => {
-        const flat = t.flat().join(' ').toLowerCase();
-        const hasDays = flat.includes(String(days));
-        const isCallable = flat.includes('callable') && !flat.includes('non-callable');
-        const hasWef = flat.includes('w.e.f');
-        const isSmall = t.length <= 4;
-        return hasDays && isCallable && hasWef && isSmall;
+      const entry = tableEntries.find((candidateEntry) => {
+        const rows = candidateEntry.rows;
+        const flat = rows.flat().join(' ').toLowerCase();
+        const ctx = candidateEntry.contextText;
+        if (isBulkTable(flat, ctx) || isNonCallableTable(flat, ctx)) return false;
+        if (flat.includes('above rs 1cr') || flat.includes('above rs. 1 cr')) return false;
+
+        const isCallable = /\bcallable\b/i.test(flat);
+        const hasWef = /w\.?e\.?f/i.test(flat);
+        const hasDataRow = rows.some(
+          r => r.length >= 4 && String(r[0] || '').trim() === String(days)
+        );
+        const isReasonableSize = rows.length <= 10;
+        return isCallable && hasWef && hasDataRow && isReasonableSize;
       });
+      return entry ? entry.rows : null;
     }
 
     const table333 = findCallableSpecialTable('333');
@@ -170,28 +233,33 @@ class CentralBankRateParser extends BaseRateParser {
     }
 
     const date333Str = extractSchemeDate(table333);
-    const effective333 = date333Str ? this.parseEffectiveDate(date333Str) : null;
+    const parsed333 = date333Str ? this.parseEffectiveDate(date333Str) : null;
+    const effective333 = isValidIsoDate(parsed333) ? parsed333 : null;
     if (!effective333) errors.push('Missing explicit effective date for callable 333-day scheme');
 
     const date444Str = extractSchemeDate(table444);
-    const effective444 = date444Str ? this.parseEffectiveDate(date444Str) : null;
+    const parsed444 = date444Str ? this.parseEffectiveDate(date444Str) : null;
+    const effective444 = isValidIsoDate(parsed444) ? parsed444 : null;
     if (!effective444) errors.push('Missing explicit effective date for callable 444-day scheme');
 
     const date555Str = extractSchemeDate(table555);
-    const effective555 = date555Str ? this.parseEffectiveDate(date555Str) : null;
+    const parsed555 = date555Str ? this.parseEffectiveDate(date555Str) : null;
+    const effective555 = isValidIsoDate(parsed555) ? parsed555 : null;
     if (!effective555) errors.push('Missing explicit effective date for callable 555-day scheme');
 
     // Excluded tables auditing
     let excludedTableCount = 0;
     const excludedTables = [];
-    for (const t of tables) {
+    for (const entry of tableEntries) {
+      const t = entry.rows;
       if (t === standardTable || t === table333 || t === table444 || t === table555) continue;
       excludedTableCount++;
       const flat = t.flat().join(' ').toLowerCase();
+      const ctx = entry.contextText;
       let reason = 'Unrelated table';
-      if (flat.includes('non-callable')) {
+      if (isNonCallableTable(flat, ctx)) {
         reason = 'Non-callable deposits (> 1 Cr to < 3 Cr)';
-      } else if (flat.includes('10 crore') || flat.includes('3 cr to rs. 10 cr')) {
+      } else if (isBulkTable(flat, ctx)) {
         reason = 'Bulk deposits table (>= 3 Crore)';
       } else if (flat.includes('green deposit')) {
         reason = 'Cent Green Deposit scheme';
@@ -210,9 +278,7 @@ class CentralBankRateParser extends BaseRateParser {
     let validStandardRows = 0;
 
     // Process Standard Table (Table 4)
-    // Row 0-2: Headers
-    // Rows 3-14: Data rows
-    const stdDataRows = standardTable.slice(3);
+    const stdDataRows = standardTable.slice(stdHeaderEnd + 1);
     if (stdDataRows.length !== EXPECTED_STANDARD_ROWS) {
       errors.push(`Published standard row count mismatch: expected ${EXPECTED_STANDARD_ROWS}, found ${stdDataRows.length}`);
     }
@@ -234,12 +300,12 @@ class CentralBankRateParser extends BaseRateParser {
       const regularRate = this.parseRateWithMarker(row[1]);
       const seniorRate = this.parseRateWithMarker(row[3]);
 
-      if (regularRate.value === null) {
-        errors.push(`Missing regular card interest rate for row "${rawLabel}"`);
+      if (!isPlausibleRate(regularRate.value)) {
+        errors.push(`Missing or invalid regular card interest rate for row "${rawLabel}": "${row[1]}"`);
         continue;
       }
-      if (seniorRate.value === null) {
-        errors.push(`Missing senior citizen card interest rate for row "${rawLabel}"`);
+      if (!isPlausibleRate(seniorRate.value)) {
+        errors.push(`Missing or invalid senior citizen card interest rate for row "${rawLabel}": "${row[3]}"`);
         continue;
       }
 
@@ -312,7 +378,6 @@ class CentralBankRateParser extends BaseRateParser {
 
     for (const sc of specialConfigs) {
       if (!sc.table) continue;
-      // Data row is row index 2 in 3-row table
       const dataRow = sc.table.find(r => r.length >= 4 && String(r[0] || '').trim() === String(sc.days));
       if (!dataRow) {
         errors.push(`Could not find data row for ${sc.days}-day scheme in its dedicated table`);
@@ -324,12 +389,12 @@ class CentralBankRateParser extends BaseRateParser {
       const regularRate = this.parseRateWithMarker(dataRow[1]);
       const seniorRate = this.parseRateWithMarker(dataRow[3]);
 
-      if (regularRate.value === null) {
-        errors.push(`Missing regular rate for special scheme ${sc.scheme}`);
+      if (!isPlausibleRate(regularRate.value)) {
+        errors.push(`Missing or invalid regular rate for special scheme ${sc.scheme}: "${dataRow[1]}"`);
         continue;
       }
-      if (seniorRate.value === null) {
-        errors.push(`Missing senior rate for special scheme ${sc.scheme}`);
+      if (!isPlausibleRate(seniorRate.value)) {
+        errors.push(`Missing or invalid senior rate for special scheme ${sc.scheme}: "${dataRow[3]}"`);
         continue;
       }
 
@@ -401,7 +466,7 @@ class CentralBankRateParser extends BaseRateParser {
       sourceUrl,
       extractedAt: context.extractedAt || new Date().toISOString(),
       effectiveFrom: standardEffectiveFrom,
-      rawTableCount: tables.length,
+      rawTableCount: tableEntries.length,
       candidates,
       success,
       errors,

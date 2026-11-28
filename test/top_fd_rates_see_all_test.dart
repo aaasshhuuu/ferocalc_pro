@@ -1,4 +1,5 @@
 import 'package:fincalc_pro/config/routes/app_router.dart';
+import 'package:fincalc_pro/core/widgets/fd_rate_card.dart';
 import 'package:fincalc_pro/features/auth/presentation/bloc/auth_bloc.dart';
 import 'package:fincalc_pro/features/theme/bloc/theme_bloc.dart';
 import 'package:fincalc_pro/injection_container.dart' as di;
@@ -42,11 +43,11 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(seconds: 1));
 
-        // 1. Verify Home screen contains "Official Bank FD Rates" section and launch-safe notice
+        // 1. Verify Home screen contains "Official Bank FD Rates" section with live/fallback cards
         final sectionTitleFinder = find.text('Official Bank FD Rates');
         expect(sectionTitleFinder, findsOneWidget);
         expect(find.text('Top FD Rates (Unverified)'), findsNothing);
-        expect(find.text('Official bank rates are being verified and will be available in a future update.'), findsOneWidget);
+        expect(find.byType(FdRateCard), findsWidgets);
 
         // Locate the exact "See All" button within the Official Bank FD Rates section header
         final sectionHeaderFinder = find.ancestor(
@@ -77,7 +78,7 @@ void main() {
         // Verified back on Home screen
         expect(find.text('Popular Calculators'), findsOneWidget);
         expect(find.text('Official Bank FD Rates'), findsOneWidget);
-        expect(find.text('Official bank rates are being verified and will be available in a future update.'), findsOneWidget);
+        expect(find.byType(FdRateCard), findsWidgets);
 
         // Clean up widget tree
         await tester.pumpWidget(const SizedBox());
