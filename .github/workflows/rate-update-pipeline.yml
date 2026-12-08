@@ -125,6 +125,8 @@ jobs:
           # Secrets are masked by GitHub Actions automatically; we avoid logging Authorization headers
           RESPONSE_FILE=$(mktemp)
           HTTP_STATUS=$(curl -s -S -o "${RESPONSE_FILE}" -w "%{http_code}" \
+            --connect-timeout 15 \
+            --max-time 310 \
             -X POST "${PIPELINE_URL}" \
             -H "Content-Type: application/json" \
             -H "Authorization: Bearer ${CRON_SECRET}" \
@@ -168,8 +170,10 @@ jobs:
           print(f'Pipeline Status:     {status_field}')
           print(f'Dry Run:             {is_dry_run}')
           print(f'Source Count:        {pipeline_data.get(\"sourceCount\", \"N/A\")}')
+          print(f'Processed Count:     {pipeline_data.get(\"processedCount\", data.get(\"processedCount\", pipeline_data.get(\"sourceCount\", \"N/A\")))}')
           print(f'Success Count:       {pipeline_data.get(\"successCount\", 0)}')
           print(f'Failure Count:       {pipeline_data.get(\"failureCount\", 0)}')
+          print(f'Skipped (Budget):    {pipeline_data.get(\"skippedDueToBudget\", data.get(\"skippedDueToBudget\", 0))}')
           print(f'Changed Count:       {pipeline_data.get(\"changedCount\", 0)}')
           print(f'Extracted Count:     {pipeline_data.get(\"extractedCount\", 0)}')
           print(f'Promoted Count:      {pipeline_data.get(\"promotedCount\", 0)}')

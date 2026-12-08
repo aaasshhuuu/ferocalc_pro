@@ -26,9 +26,27 @@ const { JobLockManager } = require('../monitoring/job_lock_manager');
 const { SourceHealthMonitor } = require('../monitoring/source_health_monitor');
 const { AlertNotifier, SEVERITY_LEVELS, ALERT_TYPES } = require('../monitoring/alert_notifier');
 const { supabaseAdmin, isSupabaseAvailable } = require('../supabase/supabase_client');
+const { runWithBoundedConcurrency } = require('../utils/bounded_pool');
+
+const DEFAULT_CONCURRENCY = 4;
+const DEFAULT_TIME_BUDGET_MS = 230000; // 230s soft time budget before Vercel 300s hard timeout
+const DEFAULT_PER_BANK_TIMEOUT_MS = 18000; // 18s strict per-bank fetch timeout
 
 class PipelineSchedulerService {
   constructor(options = {}) {
+    this.defaultConcurrency = Number.isFinite(Number(options.concurrency)) && Number(options.concurrency) >= 1
+      ? Math.floor(Number(options.concurrency))
+      : DEFAULT_CONCURRENCY;
+    this.defaultTimeBudgetMs = Number.isFinite(Number(options.timeBudgetMs)) && Number(options.timeBudgetMs) > 0
+      ? Number(options.timeBudgetMs)
+      : DEFAULT_TIME_BUDGET_MS;
+    this.defaultPerBankTimeoutMs = Number.isFinite(Number(options.perBankTimeoutMs)) && Number(options.perBankTimeoutMs) > 0
+      ? Number(options.perBankTimeoutMs)
+      : DEFAULT_PER_BANK_TIMEOUT_MS;
+    this.defaultHardGraceMs = Number.isFinite(Number(options.hardGraceMs)) && Number(options.hardGraceMs) >= 0
+      ? Number(options.hardGraceMs)
+      : undefined;
+    this.now = typeof options.now === 'function' ? options.now : Date.now;
     this.logger = options.logger || console;
     this.notifier = options.notifier || new AlertNotifier({ logger: this.logger });
     this.lockManager = options.lockManager || new JobLockManager({
@@ -82,10 +100,26 @@ class PipelineSchedulerService {
    * @returns {Promise<Object>} Execution report
    */
   async executePipeline(params = {}) {
+    const now = typeof params.now === 'function' ? params.now : this.now;
+    const pipelineStartMs = now();
+    const startedAt = new Date(pipelineStartMs);
     const triggerType = params.triggerType || 'MANUAL';
     const jobId = params.jobId || this.generateJobId(triggerType);
     const dryRun = Boolean(params.dryRun);
     const forceReExtract = Boolean(params.forceReExtract);
+    const concurrency = Number.isFinite(Number(params.concurrency)) && Number(params.concurrency) >= 1
+      ? Math.floor(Number(params.concurrency))
+      : this.defaultConcurrency;
+    const timeBudgetMs = Number.isFinite(Number(params.timeBudgetMs)) && Number(params.timeBudgetMs) > 0
+      ? Number(params.timeBudgetMs)
+      : this.defaultTimeBudgetMs;
+    const perBankTimeoutMs = Number.isFinite(Number(params.perBankTimeoutMs)) && Number(params.perBankTimeoutMs) > 0
+      ? Number(params.perBankTimeoutMs)
+      : this.defaultPerBankTimeoutMs;
+    const hardGraceMs = Number.isFinite(Number(params.hardGraceMs)) && Number(params.hardGraceMs) >= 0
+      ? Number(params.hardGraceMs)
+      : this.defaultHardGraceMs;
+
     let sourcesToProcess = params.sources;
     if (!sourcesToProcess) {
       if (isSupabaseAvailable() && supabaseAdmin) {
@@ -111,8 +145,7 @@ class PipelineSchedulerService {
       sourcesToProcess = sourcesToProcess.filter(s => s.enabled === true || s.isEnabled === true);
     }
 
-    const startedAt = new Date();
-    this.logger.log(`[RatePipeline] Starting execution ${jobId} (Trigger: ${triggerType}, DryRun: ${dryRun}, Sources: ${sourcesToProcess.length})`);
+    this.logger.log(`[RatePipeline] Starting execution ${jobId} (Trigger: ${triggerType}, DryRun: ${dryRun}, Sources: ${sourcesToProcess.length}, Concurrency: ${concurrency}, BudgetMs: ${timeBudgetMs})`);
 
     // 1. Acquire Distributed Job Lock
     if (!params.skipLock) {
@@ -184,8 +217,15 @@ class PipelineSchedulerService {
       dryRun,
       startedAt: startedAt.toISOString(),
       sourceCount: sourcesToProcess.length,
+      processedCount: 0,
       successCount: 0,
       failureCount: 0,
+      failedSources: [],
+      skippedDueToBudget: 0,
+      skippedSources: [],
+      budgetExceeded: false,
+      timeBudgetMs,
+      concurrency,
       changedCount: 0,
       extractedCount: 0,
       promotedCount: 0,
@@ -197,25 +237,82 @@ class PipelineSchedulerService {
       errors: [],
     };
 
+    const buildFallbackSourceResult = (source, status, errorMsg) => ({
+      sourceId: source.id,
+      bankCode: source.bankCode,
+      sourceUrl: source.sourceUrl,
+      status,
+      changed: false,
+      extractedCount: 0,
+      promotedCount: 0,
+      reviewCount: 0,
+      invalidCount: 0,
+      unchangedRatesCount: 0,
+      reconciledStaleReviewCount: 0,
+      error: errorMsg,
+    });
+
     try {
-      // 3. Process Each Source (Resilient batch execution)
-      for (const source of sourcesToProcess) {
-        const sourceResult = await this._processSingleSource({
+      // 3. Process Sources with bounded concurrency, per-bank error isolation, and soft time budget
+      const poolOutcome = await runWithBoundedConcurrency(
+        sourcesToProcess,
+        (source, _idx, { signal }) => this._processSingleSource({
           source,
           jobId,
           dryRun,
           forceReExtract,
-        });
+          timeoutMs: perBankTimeoutMs,
+          signal,
+        }),
+        {
+          concurrency,
+          timeBudgetMs,
+          startTimeMs: pipelineStartMs,
+          hardGraceMs,
+          now,
+          signal: params.signal,
+          onItemError: (source, _idx, err) => {
+            const msg = err && err.message ? err.message : String(err);
+            this.logger.error(`[RatePipeline] Isolated error processing source ${source.bankCode || source.id}: ${msg}`);
+            return buildFallbackSourceResult(source, 'ERROR', msg);
+          },
+          onItemTimeout: (source) => {
+            const msg = `Source processing exceeded pipeline soft time-budget grace deadline`;
+            this.logger.warn(`[RatePipeline] Source ${source.bankCode || source.id} timed out at pipeline grace limit`);
+            return buildFallbackSourceResult(source, 'TIMEOUT', msg);
+          },
+        }
+      );
 
+      const processedSources = [];
+      for (let i = 0; i < sourcesToProcess.length; i++) {
+        const source = sourcesToProcess[i];
+        if (poolOutcome.states[i] === 'SKIPPED_BUDGET') {
+          runSummary.skippedSources.push({
+            sourceId: source.id,
+            bankCode: source.bankCode,
+          });
+          continue;
+        }
+
+        const sourceResult = poolOutcome.results[i] || buildFallbackSourceResult(source, 'ERROR', 'Missing source result');
+        processedSources.push(source);
         runSummary.sourceResults.push(sourceResult);
 
         if (sourceResult.status === 'SUCCESS' || sourceResult.status === 'UNCHANGED') {
           runSummary.successCount++;
         } else {
           runSummary.failureCount++;
+          const safeError = this.notifier.sanitize(sourceResult.error || sourceResult.status || 'Unknown source error');
           if (sourceResult.error) {
-            runSummary.errors.push(`${source.bankCode}: ${sourceResult.error}`);
+            runSummary.errors.push(`${source.bankCode}: ${safeError}`);
           }
+          runSummary.failedSources.push({
+            sourceId: sourceResult.sourceId || source.id,
+            bankCode: sourceResult.bankCode || source.bankCode,
+            status: sourceResult.status,
+            error: safeError,
+          });
         }
 
         if (sourceResult.changed) runSummary.changedCount++;
@@ -227,18 +324,31 @@ class PipelineSchedulerService {
         runSummary.reconciledStaleReviewCount += sourceResult.reconciledStaleReviewCount || 0;
       }
 
-      // 4. Stale Monitoring Check across all sources
-      await this.healthMonitor.evaluateAllSources(sourcesToProcess, jobId);
+      runSummary.processedCount = processedSources.length;
+      runSummary.skippedDueToBudget = runSummary.skippedSources.length;
+      runSummary.budgetExceeded = Boolean(poolOutcome.budgetExceeded || runSummary.skippedDueToBudget > 0);
+
+      if (runSummary.budgetExceeded) {
+        this.logger.warn(
+          `[RatePipeline] Soft time budget reached for ${jobId} (${timeBudgetMs}ms): processed ${runSummary.processedCount}/${runSummary.sourceCount}, skipped ${runSummary.skippedDueToBudget} remaining sources.`
+        );
+      }
+
+      // 4. Stale Monitoring Check across processed sources
+      if (processedSources.length > 0) {
+        await this.healthMonitor.evaluateAllSources(processedSources, jobId);
+      }
 
       // 5. Finalize Status
-      const finishedAt = new Date();
+      const finishedAtMs = now();
+      const finishedAt = new Date(finishedAtMs);
       runSummary.finishedAt = finishedAt.toISOString();
-      runSummary.durationMs = finishedAt.getTime() - startedAt.getTime();
+      runSummary.durationMs = Math.max(0, finishedAtMs - pipelineStartMs);
 
       let finalStatus = 'SUCCESS';
-      if (runSummary.failureCount > 0 && runSummary.successCount > 0) {
+      if ((runSummary.failureCount > 0 || runSummary.skippedDueToBudget > 0) && runSummary.successCount > 0) {
         finalStatus = 'PARTIAL_SUCCESS';
-      } else if (runSummary.failureCount > 0 && runSummary.successCount === 0) {
+      } else if ((runSummary.failureCount > 0 || runSummary.skippedDueToBudget > 0) && runSummary.successCount === 0) {
         finalStatus = 'FAILED';
       }
       runSummary.status = finalStatus;
@@ -280,7 +390,7 @@ class PipelineSchedulerService {
   /**
    * Processes a single source end-to-end.
    */
-  async _processSingleSource({ source, jobId, dryRun, forceReExtract }) {
+  async _processSingleSource({ source, jobId, dryRun, forceReExtract, timeoutMs, signal }) {
     const result = {
       sourceId: source.id,
       bankCode: source.bankCode,
@@ -299,8 +409,9 @@ class PipelineSchedulerService {
     try {
       // Step A: Fetch & Collect
       const collectionResult = await this.collectionService.collectSource(source, {
-        timeoutMs: 15000,
+        timeoutMs: timeoutMs || this.defaultPerBankTimeoutMs,
         maxRetries: 2,
+        signal,
       });
 
       // Update source health
@@ -765,7 +876,14 @@ class PipelineSchedulerService {
             review_count: summary.reviewCount,
             invalid_count: summary.invalidCount,
             error_summary: summary.errors.length > 0 ? summary.errors.join('; ') : null,
-            metadata: { sourceResults: summary.sourceResults, reconciledStaleReviewCount: summary.reconciledStaleReviewCount || 0 },
+            metadata: {
+              sourceResults: summary.sourceResults,
+              reconciledStaleReviewCount: summary.reconciledStaleReviewCount || 0,
+              processedCount: summary.processedCount || 0,
+              failedSources: summary.failedSources || [],
+              skippedDueToBudget: summary.skippedDueToBudget || 0,
+              budgetExceeded: Boolean(summary.budgetExceeded),
+            },
           })
           .eq('job_id', summary.jobId);
       } catch (err) {
@@ -799,4 +917,7 @@ class PipelineSchedulerService {
 
 module.exports = {
   PipelineSchedulerService,
+  DEFAULT_CONCURRENCY,
+  DEFAULT_TIME_BUDGET_MS,
+  DEFAULT_PER_BANK_TIMEOUT_MS,
 };

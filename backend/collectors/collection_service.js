@@ -13,6 +13,10 @@ const { defaultRegistry } = require('./source_registry');
 const { createCollector } = require('./pilot_collectors');
 const { MetadataOnlySnapshotStorage } = require('./snapshot_storage');
 const { supabaseAdmin, isSupabaseAvailable } = require('../supabase/supabase_client');
+const { runWithBoundedConcurrency } = require('../utils/bounded_pool');
+const { DEFAULT_TIMEOUT_MS } = require('./http_fetcher');
+
+const DEFAULT_COLLECTION_CONCURRENCY = 4;
 
 class RateCollectionService {
   constructor(options = {}) {
@@ -168,8 +172,10 @@ class RateCollectionService {
     const result = await collector.collect({
       previousHash,
       fetchFunc: options.fetchFunc,
-      timeoutMs: options.timeoutMs,
+      timeoutMs: options.timeoutMs !== undefined ? options.timeoutMs : DEFAULT_TIMEOUT_MS,
       maxRetries: options.maxRetries,
+      signal: options.signal,
+      enableCurlFallback: options.enableCurlFallback,
     });
 
     // Save snapshot metadata if successful (skipped in read-only / skipDbPersist mode)
@@ -209,46 +215,92 @@ class RateCollectionService {
   }
 
   /**
-   * Collect all enabled sources in the registry.
+   * Collect all enabled sources in the registry using bounded concurrency
+   * and isolated per-source error handling.
    * Guarantees that failure in one source does not halt the overall run.
    */
   async collectAllEnabledSources(options = {}) {
     const sources = this.registry.getEnabledSources();
-    this._log('info', 'batch_collection_started', { totalSources: sources.length });
+    const concurrency = Number.isFinite(Number(options.concurrency)) && Number(options.concurrency) >= 1
+      ? Math.floor(Number(options.concurrency))
+      : DEFAULT_COLLECTION_CONCURRENCY;
+    const timeoutMs = Number.isFinite(Number(options.timeoutMs)) && Number(options.timeoutMs) > 0
+      ? Number(options.timeoutMs)
+      : DEFAULT_TIMEOUT_MS;
+
+    this._log('info', 'batch_collection_started', {
+      totalSources: sources.length,
+      concurrency,
+      timeoutMs,
+    });
+
+    const buildFailedResult = (source, errorMsg) => ({
+      sourceId: source.id,
+      bankCode: source.bankCode,
+      sourceUrl: source.sourceUrl,
+      sourceType: source.sourceType,
+      fetchedAt: new Date().toISOString(),
+      httpStatus: null,
+      contentHash: null,
+      status: 'FETCH_FAILED',
+      changed: false,
+      error: errorMsg,
+      parserVersion: source.parserVersion,
+    });
+
+    const poolResult = await runWithBoundedConcurrency(
+      sources,
+      async (source, _idx, { signal }) => {
+        return this.collectSource(source, {
+          ...options,
+          timeoutMs,
+          signal: options.signal || signal,
+        });
+      },
+      {
+        concurrency,
+        timeBudgetMs: options.timeBudgetMs,
+        hardGraceMs: options.hardGraceMs,
+        now: options.now,
+        signal: options.signal,
+        onItemError: (source, _idx, err) => {
+          this._log('error', 'unexpected_collector_crash', {
+            sourceId: source.id,
+            error: err.message,
+          });
+          return buildFailedResult(source, err.message);
+        },
+        onItemTimeout: (source) => {
+          const msg = `Collection timed out after exceeding batch time budget`;
+          this._log('error', 'batch_source_timed_out', { sourceId: source.id, error: msg });
+          return buildFailedResult(source, msg);
+        },
+      }
+    );
 
     const results = [];
-    for (const source of sources) {
-      try {
-        const res = await this.collectSource(source, options);
-        results.push(res);
-      } catch (err) {
-        // Absolute fail-safe: collector itself should not throw, but catch anyway
-        this._log('error', 'unexpected_collector_crash', {
-          sourceId: source.id,
-          error: err.message,
-        });
-        results.push({
-          sourceId: source.id,
-          bankCode: source.bankCode,
-          sourceUrl: source.sourceUrl,
-          sourceType: source.sourceType,
-          fetchedAt: new Date().toISOString(),
-          httpStatus: null,
-          contentHash: null,
-          status: 'FETCH_FAILED',
-          changed: false,
-          error: err.message,
-          parserVersion: source.parserVersion,
-        });
+    const skippedSources = [];
+    for (let i = 0; i < sources.length; i++) {
+      if (poolResult.states[i] === 'SKIPPED_BUDGET') {
+        skippedSources.push({ sourceId: sources[i].id, bankCode: sources[i].bankCode });
+      } else if (poolResult.results[i]) {
+        results.push(poolResult.results[i]);
       }
     }
 
+    const failedSources = results
+      .filter(r => r.status === 'FETCH_FAILED')
+      .map(r => ({ sourceId: r.sourceId, bankCode: r.bankCode, status: r.status, error: r.error }));
+
     const summary = {
-      total: results.length,
+      total: sources.length,
+      processedCount: results.length,
+      skippedDueToBudget: skippedSources.length,
+      failedSources,
       firstSeen: results.filter(r => r.status === 'FIRST_SEEN').length,
       unchanged: results.filter(r => r.status === 'UNCHANGED').length,
       changed: results.filter(r => r.status === 'CHANGED').length,
-      failed: results.filter(r => r.status === 'FETCH_FAILED').length,
+      failed: failedSources.length,
     };
 
     this._log('info', 'batch_collection_completed', summary);
@@ -262,4 +314,5 @@ class RateCollectionService {
 
 module.exports = {
   RateCollectionService,
+  DEFAULT_COLLECTION_CONCURRENCY,
 };

@@ -15,7 +15,6 @@
 
 const express = require('express');
 const crypto = require('crypto');
-const router = express.Router();
 const { PipelineSchedulerService } = require('../scheduling/pipeline_scheduler_service');
 
 const pipelineScheduler = new PipelineSchedulerService();
@@ -61,44 +60,66 @@ function requireCronSecret(req, res, next) {
 }
 
 /**
- * POST /api/internal/jobs/run-pipeline
- * Triggers the automated rate collection, extraction, validation, diff, and safe promotion pipeline.
+ * Creates a cron router instance, optionally bound to a custom PipelineSchedulerService
+ * (useful for isolated route-level testing).
  */
-router.post('/run-pipeline', requireCronSecret, async (req, res) => {
-  const isDryRun = req.query.dryRun === 'true' || req.body.dryRun === true;
-  const forceReExtract = req.query.forceReExtract === 'true' || req.body.forceReExtract === true;
-  const triggerType = req.body.triggerType || (req.headers['x-vercel-cron'] ? 'CRON' : 'API');
+function createCronRouter(options = {}) {
+  const router = express.Router();
+  const scheduler = options.pipelineScheduler || pipelineScheduler;
 
-  try {
-    const summary = await pipelineScheduler.executePipeline({
-      triggerType,
-      dryRun: isDryRun,
-      forceReExtract,
-    });
+  /**
+   * POST /api/internal/jobs/run-pipeline
+   * Triggers the automated rate collection, extraction, validation, diff, and safe promotion pipeline.
+   */
+  router.post('/run-pipeline', requireCronSecret, async (req, res) => {
+    const query = req.query || {};
+    const body = req.body || {};
+    const isDryRun = query.dryRun === 'true' || body.dryRun === true;
+    const forceReExtract = query.forceReExtract === 'true' || body.forceReExtract === true;
+    const triggerType = body.triggerType || (req.headers['x-vercel-cron'] ? 'CRON' : 'API');
 
-    if (summary.status === 'LOCKED') {
-      return res.status(409).json({
-        status: 'locked',
-        message: summary.reason,
-        jobId: summary.jobId,
+    try {
+      const summary = await scheduler.executePipeline({
+        triggerType,
+        dryRun: isDryRun,
+        forceReExtract,
+      });
+
+      if (summary.status === 'LOCKED') {
+        return res.status(409).json({
+          status: 'locked',
+          message: summary.reason,
+          jobId: summary.jobId,
+        });
+      }
+
+      return res.status(200).json({
+        status: 'success',
+        processedCount: summary.processedCount,
+        failedSources: summary.failedSources,
+        skippedDueToBudget: summary.skippedDueToBudget,
+        data: summary,
+      });
+
+    } catch (err) {
+      return res.status(500).json({
+        status: 'error',
+        message: 'Pipeline execution failed: ' + err.message,
+        processedCount: 0,
+        failedSources: [],
+        skippedDueToBudget: 0,
       });
     }
+  });
 
-    return res.status(200).json({
-      status: 'success',
-      data: summary,
-    });
+  return router;
+}
 
-  } catch (err) {
-    return res.status(500).json({
-      status: 'error',
-      message: 'Pipeline execution failed: ' + err.message,
-    });
-  }
-});
+const router = createCronRouter({ pipelineScheduler });
 
 module.exports = {
   cronRouter: router,
+  createCronRouter,
   requireCronSecret,
   safeCompare,
   pipelineScheduler,
