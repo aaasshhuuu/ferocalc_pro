@@ -261,6 +261,7 @@ class RateCollectionService {
         concurrency,
         timeBudgetMs: options.timeBudgetMs,
         hardGraceMs: options.hardGraceMs,
+        now: options.now,
         signal: options.signal,
         onItemError: (source, _idx, err) => {
           this._log('error', 'unexpected_collector_crash', {

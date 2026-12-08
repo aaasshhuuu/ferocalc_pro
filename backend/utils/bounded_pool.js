@@ -17,6 +17,7 @@
  * @param {number} [options.timeBudgetMs]
  * @param {number} [options.startTimeMs]
  * @param {number} [options.hardGraceMs]
+ * @param {() => number} [options.now]
  * @param {AbortSignal} [options.signal]
  * @param {(item: T, index: number, err: Error) => R} [options.onItemError]
  * @param {(item: T, index: number) => R} [options.onItemTimeout]
@@ -47,7 +48,8 @@ async function runWithBoundedConcurrency(items, workerFn, options = {}) {
     Math.max(1, Number.isFinite(requestedConcurrency) ? Math.floor(requestedConcurrency) : 4)
   );
 
-  const startTimeMs = Number.isFinite(options.startTimeMs) ? options.startTimeMs : Date.now();
+  const now = typeof options.now === 'function' ? options.now : Date.now;
+  const startTimeMs = Number.isFinite(options.startTimeMs) ? options.startTimeMs : now();
   const hasBudget = Number.isFinite(options.timeBudgetMs) && options.timeBudgetMs > 0;
   const softDeadlineAt = hasBudget ? startTimeMs + options.timeBudgetMs : Infinity;
   const defaultGraceMs = hasBudget ? Math.min(25000, Math.max(2000, options.timeBudgetMs)) : 0;
@@ -79,7 +81,7 @@ async function runWithBoundedConcurrency(items, workerFn, options = {}) {
 
   async function worker() {
     while (true) {
-      if (abortController.signal.aborted || (hasBudget && Date.now() >= softDeadlineAt)) {
+      if (abortController.signal.aborted || (hasBudget && now() >= softDeadlineAt)) {
         budgetExceeded = true;
         return;
       }
@@ -127,7 +129,7 @@ async function runWithBoundedConcurrency(items, workerFn, options = {}) {
 
         allWorkers.then(finish, finish);
 
-        const waitMs = Math.max(0, hardDeadlineAt - Date.now());
+        const waitMs = Math.max(0, hardDeadlineAt - now());
         hardTimer = setTimeout(() => {
           budgetExceeded = true;
           abortController.abort(new Error('Pipeline soft time-budget hard grace limit reached'));

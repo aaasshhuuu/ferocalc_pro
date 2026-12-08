@@ -46,6 +46,7 @@ class PipelineSchedulerService {
     this.defaultHardGraceMs = Number.isFinite(Number(options.hardGraceMs)) && Number(options.hardGraceMs) >= 0
       ? Number(options.hardGraceMs)
       : undefined;
+    this.now = typeof options.now === 'function' ? options.now : Date.now;
     this.logger = options.logger || console;
     this.notifier = options.notifier || new AlertNotifier({ logger: this.logger });
     this.lockManager = options.lockManager || new JobLockManager({
@@ -99,7 +100,8 @@ class PipelineSchedulerService {
    * @returns {Promise<Object>} Execution report
    */
   async executePipeline(params = {}) {
-    const pipelineStartMs = Date.now();
+    const now = typeof params.now === 'function' ? params.now : this.now;
+    const pipelineStartMs = now();
     const startedAt = new Date(pipelineStartMs);
     const triggerType = params.triggerType || 'MANUAL';
     const jobId = params.jobId || this.generateJobId(triggerType);
@@ -267,6 +269,7 @@ class PipelineSchedulerService {
           timeBudgetMs,
           startTimeMs: pipelineStartMs,
           hardGraceMs,
+          now,
           signal: params.signal,
           onItemError: (source, _idx, err) => {
             const msg = err && err.message ? err.message : String(err);
@@ -337,9 +340,10 @@ class PipelineSchedulerService {
       }
 
       // 5. Finalize Status
-      const finishedAt = new Date();
+      const finishedAtMs = now();
+      const finishedAt = new Date(finishedAtMs);
       runSummary.finishedAt = finishedAt.toISOString();
-      runSummary.durationMs = finishedAt.getTime() - startedAt.getTime();
+      runSummary.durationMs = Math.max(0, finishedAtMs - pipelineStartMs);
 
       let finalStatus = 'SUCCESS';
       if ((runSummary.failureCount > 0 || runSummary.skippedDueToBudget > 0) && runSummary.successCount > 0) {

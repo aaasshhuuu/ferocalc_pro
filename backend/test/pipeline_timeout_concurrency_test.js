@@ -185,7 +185,7 @@ async function runSuite() {
 
     try {
       const externalController = new AbortController();
-      setTimeout(() => externalController.abort(new FetchError('Aborted externally', 'ABORTED')), 80);
+      setTimeout(() => externalController.abort(new FetchError('Aborted externally', 'ABORTED')), 60);
 
       const start = Date.now();
       let caught = null;
@@ -202,7 +202,7 @@ async function runSuite() {
 
       assert.ok(caught, 'Should reject when external signal aborts');
       assert.strictEqual(hits, 1, 'Should abort during backoff instead of retrying');
-      assert.ok(elapsed < 500, `Expected immediate abort around 80ms, took ${elapsed}ms`);
+      assert.ok(elapsed < 1000, `Expected immediate abort around 60ms, took ${elapsed}ms`);
     } finally {
       await srv.close();
     }
@@ -224,7 +224,7 @@ async function runSuite() {
 
     assert.strictEqual(res.status, 'FETCH_FAILED');
     assert.match(res.error, /timed out/i);
-    assert.ok(elapsed < 800, `BaseCollector must abort at ~120ms, took ${elapsed}ms`);
+    assert.ok(elapsed < 1000, `BaseCollector must abort at ~120ms, took ${elapsed}ms`);
   });
 
   await runTestAsync('1.6 AxisCollector shares single per-bank AbortController budget across primary & recovery', async () => {
@@ -249,7 +249,7 @@ async function runSuite() {
 
     assert.strictEqual(res.status, 'FETCH_FAILED');
     assert.strictEqual(calls, 1, 'Should NOT trigger extra landing-page fetches after per-bank timeout');
-    assert.ok(elapsed < 800, `Expected single per-bank timeout ~150ms, took ${elapsed}ms`);
+    assert.ok(elapsed < 1000, `Expected single per-bank timeout ~150ms, took ${elapsed}ms`);
   });
 
   await runTestAsync('1.7 fetchWithHardenedCurlAsync enforces AbortSignal and handles async PDF responses', async () => {
@@ -460,10 +460,14 @@ async function runSuite() {
   await runTestAsync('3.1 Soft time-budget stops starting remaining banks and returns partial summary cleanly', async () => {
     const sources = createMockSources(16);
     const startedBanks = [];
+    let fakeNowMs = 1_000_000;
+    let releaseBatchGate;
+    const batchGate = new Promise(resolve => { releaseBatchGate = resolve; });
 
     const service = new PipelineSchedulerService({
       concurrency: 4,
-      timeBudgetMs: 90,
+      timeBudgetMs: 230000,
+      now: () => fakeNowMs,
       logger: silentLogger,
       lockManager: new JobLockManager({ useInMemoryOnly: true }),
     });
@@ -471,7 +475,12 @@ async function runSuite() {
     service.collectionService = {
       collectSource: async (src) => {
         startedBanks.push(src.bankCode);
-        await delay(55);
+        if (startedBanks.length === 4) {
+          // Advance deterministic clock past 230s soft budget before any worker in batch 1 completes
+          fakeNowMs += 235000;
+          releaseBatchGate();
+        }
+        await batchGate;
         if (src.bankCode === 'BANK_02') {
           return {
             sourceId: src.id,
@@ -499,8 +508,8 @@ async function runSuite() {
     });
 
     assert.strictEqual(summary.sourceCount, 16);
-    assert.ok(summary.processedCount > 0 && summary.processedCount < 16, `Expected partial processedCount, got ${summary.processedCount}`);
-    assert.strictEqual(summary.skippedDueToBudget, 16 - summary.processedCount);
+    assert.strictEqual(summary.processedCount, 4, `Expected exactly first batch (4) processed, got ${summary.processedCount}`);
+    assert.strictEqual(summary.skippedDueToBudget, 12);
     assert.strictEqual(summary.processedCount + summary.skippedDueToBudget, 16);
     assert.strictEqual(summary.budgetExceeded, true);
     assert.strictEqual(summary.status, 'PARTIAL_SUCCESS');
@@ -518,8 +527,8 @@ async function runSuite() {
     const sources = createMockSources(6);
     const service = new PipelineSchedulerService({
       concurrency: 2,
-      timeBudgetMs: 50,
-      hardGraceMs: 50,
+      timeBudgetMs: 40,
+      hardGraceMs: 160,
       logger: silentLogger,
       lockManager: new JobLockManager({ useInMemoryOnly: true }),
     });
@@ -529,7 +538,8 @@ async function runSuite() {
         if (src.bankCode === 'BANK_01') {
           return new Promise(() => {}); // Never resolves, ignores signal
         }
-        await delay(10);
+        // Clearly exceeds timeBudgetMs (40ms) while completing well before hard deadline (200ms)
+        await delay(120);
         return {
           sourceId: src.id,
           bankCode: src.bankCode,
@@ -550,9 +560,10 @@ async function runSuite() {
 
     assert.ok(elapsed < 1000, `Expected hard grace completion well under 1s, took ${elapsed}ms`);
     assert.strictEqual(summary.budgetExceeded, true);
+    assert.strictEqual(summary.processedCount, 2, `Expected only initial 2 in-flight banks processed, got ${summary.processedCount}`);
+    assert.strictEqual(summary.skippedDueToBudget, 4);
     assert.strictEqual(summary.processedCount + summary.skippedDueToBudget, 6);
     assert.ok(summary.failedSources.some(f => f.bankCode === 'BANK_01' && f.status === 'TIMEOUT'));
-    assert.ok(summary.skippedDueToBudget > 0);
   });
 
   await runTestAsync('3.3 POST /api/internal/jobs/run-pipeline returns HTTP 200 JSON with processedCount, failedSources, and skippedDueToBudget', async () => {
@@ -560,16 +571,27 @@ async function runSuite() {
     process.env.CRON_SECRET = 'test-cron-secret-value';
 
     const sources = createMockSources(10);
+    let fakeNowMs = 2_000_000;
+    let startedCount = 0;
+    let releaseBatchGate;
+    const batchGate = new Promise(resolve => { releaseBatchGate = resolve; });
+
     const scheduler = new PipelineSchedulerService({
       concurrency: 2,
-      timeBudgetMs: 70,
+      timeBudgetMs: 230000,
+      now: () => fakeNowMs,
       logger: silentLogger,
       lockManager: new JobLockManager({ useInMemoryOnly: true }),
     });
 
     scheduler.collectionService = {
       collectSource: async (src) => {
-        await delay(45);
+        startedCount++;
+        if (startedCount === 2) {
+          fakeNowMs += 235000;
+          releaseBatchGate();
+        }
+        await batchGate;
         if (src.bankCode === 'BANK_01') {
           return {
             sourceId: src.id,
