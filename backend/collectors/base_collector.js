@@ -12,7 +12,97 @@
 'use strict';
 
 const crypto = require('crypto');
-const { fetchWithRetry } = require('./http_fetcher');
+const { fetchWithRetry, FetchError, DEFAULT_TIMEOUT_MS } = require('./http_fetcher');
+const { BANK_OFFICIAL_DOMAINS, validateBankDomain } = require('../attestation/baseline_attestation_service');
+
+/**
+ * Creates a strict AbortController-backed fetch budget that guarantees a single
+ * bank collection cannot exceed `timeoutMs` even across retries, redirects,
+ * curl fallbacks, or PDF landing-page recovery fetches.
+ */
+function createFetchBudget(timeoutMs, externalSignal) {
+  const effectiveTimeoutMs = Number.isFinite(timeoutMs) && timeoutMs > 0
+    ? timeoutMs
+    : DEFAULT_TIMEOUT_MS;
+  const controller = new AbortController();
+  const deadlineAt = Date.now() + effectiveTimeoutMs;
+  let onExternalAbort = null;
+  let timer = null;
+
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort(externalSignal.reason || new FetchError('Fetch aborted', 'TIMEOUT'));
+    } else {
+      onExternalAbort = () => {
+        controller.abort(externalSignal.reason || new FetchError('Fetch aborted', 'TIMEOUT'));
+      };
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+
+  if (!controller.signal.aborted) {
+    timer = setTimeout(() => {
+      controller.abort(new FetchError(`Per-bank fetch timed out after ${effectiveTimeoutMs}ms`, 'TIMEOUT'));
+    }, effectiveTimeoutMs);
+  }
+
+  const remainingMs = () => Math.max(1, deadlineAt - Date.now());
+
+  const raceWithAbort = (promise) => {
+    if (controller.signal.aborted) {
+      const reason = controller.signal.reason;
+      return Promise.reject(
+        reason instanceof Error ? reason : new FetchError(`Per-bank fetch timed out after ${effectiveTimeoutMs}ms`, 'TIMEOUT')
+      );
+    }
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        const reason = controller.signal.reason;
+        reject(
+          reason instanceof Error ? reason : new FetchError(`Per-bank fetch timed out after ${effectiveTimeoutMs}ms`, 'TIMEOUT')
+        );
+      };
+      controller.signal.addEventListener('abort', onAbort, { once: true });
+      Promise.resolve(promise).then(
+        (val) => {
+          if (settled) return;
+          settled = true;
+          controller.signal.removeEventListener('abort', onAbort);
+          resolve(val);
+        },
+        (err) => {
+          if (settled) return;
+          settled = true;
+          controller.signal.removeEventListener('abort', onAbort);
+          reject(err);
+        }
+      );
+    });
+  };
+
+  const cleanup = () => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    if (externalSignal && onExternalAbort) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+      onExternalAbort = null;
+    }
+  };
+
+  return {
+    controller,
+    timeoutMs: effectiveTimeoutMs,
+    deadlineAt,
+    remainingMs,
+    raceWithAbort,
+    cleanup,
+  };
+}
 
 class BaseCollector {
   /**
@@ -110,23 +200,38 @@ class BaseCollector {
     const startTime = Date.now();
     const previousHash = options.previousHash || null;
     const fetchFunc = options.fetchFunc || fetchWithRetry;
+    const ownsBudget = !options._budget;
+    const budget = options._budget || createFetchBudget(options.timeoutMs, options.signal);
 
     try {
       let fetchResponse;
       try {
-        fetchResponse = await fetchFunc(this.sourceUrl, {
-          bankCode: this.bankCode,
-          timeoutMs: options.timeoutMs,
-          maxRetries: options.maxRetries,
-          maxBytes: options.maxBytes,
-        });
+        fetchResponse = await budget.raceWithAbort(
+          fetchFunc(this.sourceUrl, {
+            bankCode: this.bankCode,
+            timeoutMs: budget.remainingMs(),
+            maxRetries: options.maxRetries,
+            maxBytes: options.maxBytes,
+            signal: budget.controller.signal,
+          })
+        );
       } catch (fetchErr) {
-        if (fetchErr.statusCode === 403 || fetchErr.code === 'HTTP_STATUS_ERROR') {
-          const { fetchWithHardenedCurl } = require('../scripts/curl_transport');
-          const curlRes = fetchWithHardenedCurl(this.sourceUrl, {
-            allowed: () => true,
-            timeoutSeconds: Math.ceil((options.timeoutMs || 15000) / 1000),
-          });
+        const allowCurlFallback = (!options.fetchFunc || options.enableCurlFallback === true) &&
+          !budget.controller.signal.aborted &&
+          (fetchErr.statusCode === 403 || (fetchErr.code === 'HTTP_STATUS_ERROR' && fetchErr.statusCode !== 404));
+
+        if (allowCurlFallback) {
+          const { fetchWithHardenedCurlAsync } = require('../scripts/curl_transport');
+          const normalizedBank = this.bankCode ? String(this.bankCode).toUpperCase().trim() : '';
+          const hasDomainRules = Boolean(normalizedBank && BANK_OFFICIAL_DOMAINS[normalizedBank]);
+          const curlRes = await budget.raceWithAbort(
+            fetchWithHardenedCurlAsync(this.sourceUrl, {
+              allowed: hasDomainRules ? (u) => validateBankDomain(u, normalizedBank).valid : () => true,
+              expectedType: this.sourceType === 'PDF' ? /application\/pdf/i : undefined,
+              timeoutMs: budget.remainingMs(),
+              signal: budget.controller.signal,
+            })
+          );
           fetchResponse = {
             statusCode: curlRes.status,
             bodyBuffer: curlRes.body,
@@ -197,10 +302,15 @@ class BaseCollector {
         parserVersion: this.parserVersion,
         bodyBuffer: null,
       };
+    } finally {
+      if (ownsBudget) {
+        budget.cleanup();
+      }
     }
   }
 }
 
 module.exports = {
   BaseCollector,
+  createFetchBudget,
 };

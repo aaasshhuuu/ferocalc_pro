@@ -43,9 +43,11 @@ async function main() {
     console.log(`Trigger:             ${summary.triggerType}`);
     console.log(`Dry Run:             ${summary.dryRun}`);
     console.log(`Duration:            ${summary.durationMs || 0} ms`);
-    console.log(`Sources Processed:   ${summary.sourceCount}`);
+    console.log(`Sources Targeted:    ${summary.sourceCount}`);
+    console.log(`  - Processed:       ${summary.processedCount ?? summary.sourceCount}`);
     console.log(`  - Succeeded:       ${summary.successCount}`);
     console.log(`  - Failed:          ${summary.failureCount}`);
+    console.log(`  - Skipped(Budget): ${summary.skippedDueToBudget ?? 0}`);
     console.log(`  - Changed:         ${summary.changedCount}`);
     console.log(`  - Unchanged:       ${summary.unchangedCount}`);
     console.log(`Candidates:`);
