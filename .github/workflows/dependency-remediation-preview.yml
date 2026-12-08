@@ -78,8 +78,11 @@ jobs:
           TARGET_BRANCH: ${{ github.head_ref }}
         run: |
           set -euo pipefail
-          # Refuse to write anywhere except the explicit isolated review branch.
-          test "$TARGET_BRANCH" = "sync/latest-local-changes-2026-10-23"
+          # Only publish automatically to the explicit isolated sync branch; skip cleanly on normal PR branches.
+          if [ "${TARGET_BRANCH:-}" != "sync/latest-local-changes-2026-10-23" ]; then
+            echo "Skipping dependency remediation publish: TARGET_BRANCH '${TARGET_BRANCH:-}' is not the isolated sync branch (sync/latest-local-changes-2026-10-23)."
+            exit 0
+          fi
           node -e "const r=require('./npm-audit-candidate.json'); const v=r.metadata?.vulnerabilities || {}; if ((v.total || 0) !== 0) { console.error('Refusing dependency candidate with audit findings:', v); process.exit(1); }"
           git add -- package.json package-lock.json
           git diff --cached --check
