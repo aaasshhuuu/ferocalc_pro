@@ -390,8 +390,10 @@ class AdvancedFdComparisonScreen extends StatelessWidget {
 
                       // 4. Product Details
                       _buildDetailRow('Compounding', match.compoundingFrequency.displayLabel, isDark),
-                      const SizedBox(height: 6),
-                      _buildDetailRow('Deposit Limits', match.depositRangeLabel, isDark),
+                      if (match.depositRangeLabel.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        _buildDetailRow('Deposit Limits', match.depositRangeLabel, isDark),
+                      ],
                       const SizedBox(height: 6),
                       _buildDetailRow('Matching Slab', match.matchingTenureText, isDark),
                       const SizedBox(height: 6),

@@ -22,6 +22,7 @@ class FdRate {
     this.effectiveUntil,
     this.verificationStatus = VerificationStatus.pendingReview,
     this.verifiedAt,
+    this.updatedAt,
     this.sourceUrl,
     this.sourceName,
     this.sourceDocument,
@@ -30,6 +31,7 @@ class FdRate {
     this.rateCategory,
     this.schemeName,
     this.qualificationNotes,
+    this.compoundingLabel,
   });
 
   factory FdRate.fromJson(Map<String, dynamic> json) => FdRate(
@@ -56,7 +58,16 @@ class FdRate {
       (e) => e.name == json['verificationStatus']?.toString(),
       orElse: () => VerificationStatus.pendingReview,
     ),
-    verifiedAt: json['verifiedAt'] != null ? DateTime.tryParse(json['verifiedAt'].toString()) : null,
+    verifiedAt: json['verifiedAt'] != null
+        ? DateTime.tryParse(json['verifiedAt'].toString())
+        : (json['lastVerifiedAt'] != null
+            ? DateTime.tryParse(json['lastVerifiedAt'].toString())
+            : null),
+    updatedAt: json['updatedAt'] != null
+        ? DateTime.tryParse(json['updatedAt'].toString())
+        : (json['updated_at'] != null
+            ? DateTime.tryParse(json['updated_at'].toString())
+            : null),
     sourceUrl: json['sourceUrl']?.toString(),
     sourceName: json['sourceName']?.toString(),
     sourceDocument: json['sourceDocument']?.toString(),
@@ -65,6 +76,7 @@ class FdRate {
     rateCategory: json['rateCategory']?.toString() ?? json['rate_category']?.toString(),
     schemeName: json['schemeName']?.toString() ?? json['scheme_name']?.toString(),
     qualificationNotes: json['qualificationNotes']?.toString() ?? json['qualification_notes']?.toString() ?? json['review_notes']?.toString(),
+    compoundingLabel: json['compoundingLabel']?.toString(),
   );
   final String rateId;
   final String bankId;
@@ -79,6 +91,7 @@ class FdRate {
   final DateTime? effectiveUntil;
   final VerificationStatus verificationStatus;
   final DateTime? verifiedAt;
+  final DateTime? updatedAt;
   final String? sourceUrl;
   final String? sourceName;
   final String? sourceDocument;
@@ -87,6 +100,7 @@ class FdRate {
   final String? rateCategory;
   final String? schemeName;
   final String? qualificationNotes;
+  final String? compoundingLabel;
 
   /// Whether this rate is part of a named special promotional scheme (e.g. SBI We-Care)
   bool get isSpecialScheme =>
@@ -151,6 +165,7 @@ class FdRate {
     'effectiveUntil': effectiveUntil?.toIso8601String(),
     'verificationStatus': verificationStatus.name,
     'verifiedAt': verifiedAt?.toIso8601String(),
+    if (updatedAt != null) 'updatedAt': updatedAt?.toIso8601String(),
     'sourceUrl': sourceUrl,
     'sourceName': sourceName,
     'sourceDocument': sourceDocument,

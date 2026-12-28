@@ -1,9 +1,9 @@
-name: FeroCalc Rate Update Pipeline Hourly Scheduler
+name: FeroCalc Rate Update Pipeline 12-Hour Scheduler
 
 on:
   schedule:
-    # Trigger hourly at minute 17 UTC (every hour at :47 IST; offset from the top of the hour to prevent cloud thundering herds)
-    - cron: '17 * * * *'
+    # Trigger every 12 hours at 02:00 and 14:00 UTC (7:30 AM and 7:30 PM IST)
+    - cron: '0 2,14 * * *'
   workflow_dispatch:
     inputs:
       dry_run:
@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   scheduled-rate-refresh:
-    name: Execute Hourly Rate Refresh
+    name: Execute 12-Hour Rate Refresh
     runs-on: ubuntu-latest
     timeout-minutes: 10
 

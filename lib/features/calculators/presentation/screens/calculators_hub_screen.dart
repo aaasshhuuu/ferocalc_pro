@@ -258,27 +258,29 @@ class _CalculatorsHubScreenState extends State<CalculatorsHubScreen> {
                                         children: [
                                           Row(
                                             children: [
-                                              Flexible(
+                                              Expanded(
                                                 child: Text(
-                                                  'Personalized Financial Insights',
+                                                  'Financial Insights',
                                                   maxLines: 1,
                                                   overflow: TextOverflow.ellipsis,
                                                   style: TextStyle(
                                                     fontWeight: FontWeight.bold,
-                                                    fontSize: 13,
+                                                    fontSize: 13.5,
                                                     color: isDark ? Colors.white : Colors.black87,
                                                   ),
                                                 ),
                                               ),
-                                              const SizedBox(width: 6),
+                                              const SizedBox(width: 8),
                                               Container(
-                                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                                                 decoration: BoxDecoration(
                                                   color: _gold,
                                                   borderRadius: BorderRadius.circular(4),
                                                 ),
                                                 child: const Text(
                                                   'DASHBOARD',
+                                                  maxLines: 1,
+                                                  softWrap: false,
                                                   style: TextStyle(
                                                     color: Colors.black87,
                                                     fontWeight: FontWeight.bold,
@@ -288,19 +290,21 @@ class _CalculatorsHubScreenState extends State<CalculatorsHubScreen> {
                                               ),
                                             ],
                                           ),
-                                          const SizedBox(height: 2),
+                                          const SizedBox(height: 4),
                                           Text(
                                             'Cash flow planner, emergency runway & goal intelligence',
-                                            maxLines: 1,
+                                            maxLines: 2,
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(
                                               fontSize: 11,
+                                              height: 1.3,
                                               color: isDark ? Colors.white60 : Colors.black54,
                                             ),
                                           ),
                                         ],
                                       ),
                                     ),
+                                    const SizedBox(width: 6),
                                     const Icon(Icons.arrow_forward_ios, color: _gold, size: 14),
                                   ],
                                 ),
@@ -932,20 +936,26 @@ class _CalculatorCard extends StatelessWidget {
                   const SizedBox(width: 6),
                   if (calc.badgeText != null)
                     Expanded(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF00D2D3).withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          calc.badgeText!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 9,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF00D2D3),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF00D2D3).withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              calc.badgeText!,
+                              maxLines: 1,
+                              softWrap: false,
+                              style: const TextStyle(
+                                fontSize: 9,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF00D2D3),
+                              ),
+                            ),
                           ),
                         ),
                       ),

@@ -7,7 +7,9 @@ import '../../../../core/models/fd_rate.dart';
 import '../../../../core/models/verified_fd_rate.dart';
 import '../../../../core/services/ad_service.dart';
 import '../../../../core/services/rate_display_config.dart';
+import '../../../../core/services/rate_freshness_service.dart';
 import '../../../../core/services/verified_rate_service.dart';
+import '../../../../core/utils/date_formatter.dart';
 import '../../../../core/utils/financial_math.dart';
 import '../../../../core/utils/responsive.dart';
 import '../../../../core/widgets/custom_app_bar.dart';
@@ -268,16 +270,19 @@ class _CompareScreenState extends State<CompareScreen> {
                       : null,
                 ),
                 alignment: Alignment.center,
-                child: Text(
-                  'All Banks (Reference)',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: _selectedSource == 'all' ? FontWeight.bold : FontWeight.w500,
-                    color: _selectedSource == 'all'
-                        ? (isDark ? Colors.white : Colors.black87)
-                        : (isDark ? Colors.white60 : Colors.black54),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    'All Banks (Reference)',
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: _selectedSource == 'all' ? FontWeight.bold : FontWeight.w500,
+                      color: _selectedSource == 'all'
+                          ? (isDark ? Colors.white : Colors.black87)
+                          : (isDark ? Colors.white60 : Colors.black54),
+                    ),
                   ),
                 ),
               ),
@@ -315,16 +320,19 @@ class _CompareScreenState extends State<CompareScreen> {
                     ),
                     const SizedBox(width: 5),
                     Flexible(
-                      child: Text(
-                        'Verified Rates',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: _selectedSource == 'verified' ? FontWeight.bold : FontWeight.w500,
-                          color: _selectedSource == 'verified'
-                              ? const Color(0xFF22C55E)
-                              : (isDark ? Colors.white60 : Colors.black54),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          'Verified Rates',
+                          maxLines: 1,
+                          softWrap: false,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: _selectedSource == 'verified' ? FontWeight.bold : FontWeight.w500,
+                            color: _selectedSource == 'verified'
+                                ? const Color(0xFF22C55E)
+                                : (isDark ? Colors.white60 : Colors.black54),
+                          ),
                         ),
                       ),
                     ),
@@ -617,9 +625,22 @@ class _CompareScreenState extends State<CompareScreen> {
                       ),
                       const SizedBox(height: 8),
                       SegmentedButton<CustomerType>(
+                        showSelectedIcon: false,
                         segments: const [
-                          ButtonSegment(value: CustomerType.regular, label: Text('Regular', style: TextStyle(fontSize: 12))),
-                          ButtonSegment(value: CustomerType.seniorCitizen, label: Text('Senior Citizen', style: TextStyle(fontSize: 12))),
+                          ButtonSegment(
+                            value: CustomerType.regular,
+                            label: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text('Regular', maxLines: 1, softWrap: false, style: TextStyle(fontSize: 12)),
+                            ),
+                          ),
+                          ButtonSegment(
+                            value: CustomerType.seniorCitizen,
+                            label: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text('Senior Citizen', maxLines: 1, softWrap: false, style: TextStyle(fontSize: 12)),
+                            ),
+                          ),
                         ],
                         selected: {_customerType},
                         onSelectionChanged: (v) {
@@ -629,6 +650,9 @@ class _CompareScreenState extends State<CompareScreen> {
                         style: const ButtonStyle(
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           visualDensity: VisualDensity.compact,
+                          padding: WidgetStatePropertyAll(
+                            EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          ),
                         ),
                       ),
                       const SizedBox(height: 16),
@@ -685,15 +709,22 @@ class _CompareScreenState extends State<CompareScreen> {
                       // Tenure Domain Switcher: Days vs Calendar
                       SegmentedButton<TenureDomain>(
                         key: const ValueKey('compare_tenure_domain_toggle'),
+                        showSelectedIcon: false,
                         segments: const [
                           ButtonSegment(
                             value: TenureDomain.days,
-                            label: Text('Days', style: TextStyle(fontSize: 12)),
+                            label: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text('Days', maxLines: 1, softWrap: false, style: TextStyle(fontSize: 12)),
+                            ),
                             icon: Icon(Icons.calendar_today, size: 14),
                           ),
                           ButtonSegment(
                             value: TenureDomain.calendar,
-                            label: Text('Calendar', style: TextStyle(fontSize: 12)),
+                            label: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text('Calendar', maxLines: 1, softWrap: false, style: TextStyle(fontSize: 12)),
+                            ),
                             icon: Icon(Icons.date_range, size: 14),
                           ),
                         ],
@@ -712,6 +743,9 @@ class _CompareScreenState extends State<CompareScreen> {
                         style: const ButtonStyle(
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           visualDensity: VisualDensity.compact,
+                          padding: WidgetStatePropertyAll(
+                            EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          ),
                         ),
                       ),
                       const SizedBox(height: 10),
@@ -727,7 +761,7 @@ class _CompareScreenState extends State<CompareScreen> {
                                   setSheetState(() {});
                                 },
                                 child: Container(
-                                  padding: const EdgeInsets.symmetric(vertical: 10),
+                                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
                                   decoration: BoxDecoration(
                                     color: _tenureDays == e.value ? gold : Colors.transparent,
                                     borderRadius: BorderRadius.circular(8),
@@ -736,12 +770,17 @@ class _CompareScreenState extends State<CompareScreen> {
                                     ),
                                   ),
                                   alignment: Alignment.center,
-                                  child: Text(
-                                    e.key,
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: _tenureDays == e.value ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
-                                      fontWeight: FontWeight.bold,
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      e.key,
+                                      maxLines: 1,
+                                      softWrap: false,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: _tenureDays == e.value ? Colors.white : (isDark ? Colors.white70 : Colors.black87),
+                                        fontWeight: FontWeight.bold,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -1857,23 +1896,37 @@ class _CompareScreenState extends State<CompareScreen> {
                             ),
                           ),
                         ),
-                      if (displayDate != null) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          summary.latestEffectiveDate != null
-                              ? 'Eff. ${_formatCompactDate(summary.latestEffectiveDate!)}'
-                              : 'Verified ${_formatCompactDate(displayDate)}',
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: isDark ? Colors.white54 : Colors.black54,
-                          ),
-                        ),
-                      ],
                     ],
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
+              if (displayDate != null) ...[
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 2,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      'Updated on ${DateFormatter.formatStandardDate(displayDate)}',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        color: isDark ? Colors.white54 : Colors.black54,
+                      ),
+                    ),
+                    if (DateTime.now().difference(displayDate).inDays >
+                        RateFreshnessService.staleVerifyThresholdDays)
+                      Text(
+                        '• Verify latest rate with bank',
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: isDark ? Colors.white38 : Colors.black45,
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: 10),
 
               // Peak Regular & Peak Senior Citizen Rates
               if (hasSlabs)
@@ -2011,14 +2064,6 @@ class _CompareScreenState extends State<CompareScreen> {
         return 'Payment';
     }
   }
-
-  static const List<String> _monthAbbr = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-  ];
-
-  String _formatCompactDate(DateTime dt) =>
-      '${dt.day.toString().padLeft(2, '0')} ${_monthAbbr[dt.month - 1]} ${dt.year}';
 }
 
 class _VerifiedBankSummary {

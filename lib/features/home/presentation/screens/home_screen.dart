@@ -27,6 +27,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _isLoading = false;
   Timer? _refreshTimer;
   BannerAd? _bannerAd;
+  AdSize? _bannerAdSize;
   bool _isBannerAdReady = false;
   bool _bannerLoadStarted = false;
   List<VerifiedFdRate> _verifiedRates = [];
@@ -72,16 +73,24 @@ class _HomeScreenState extends State<HomeScreen> {
 
     final bannerAd = BannerAd(
       adUnitId: AdService.bannerAdUnitId,
-      request: const AdRequest(extras: {'collapsible': 'bottom'}),
+      // Standard anchored banner (no collapsible overlay) so the ad stays
+      // strictly inside its dedicated bottom container and never overlaps FD cards.
+      request: const AdRequest(),
       size: bannerSize,
       listener: BannerAdListener(
-        onAdLoaded: (ad) {
+        onAdLoaded: (ad) async {
+          final loadedBanner = ad as BannerAd;
+          AdSize? resolvedSize;
+          try {
+            resolvedSize = await loadedBanner.getPlatformAdSize();
+          } catch (_) {}
           if (!mounted) {
-            ad.dispose();
+            loadedBanner.dispose();
             return;
           }
           setState(() {
-            _bannerAd = ad as BannerAd;
+            _bannerAd = loadedBanner;
+            _bannerAdSize = resolvedSize ?? bannerSize;
             _isBannerAdReady = true;
           });
         },
@@ -89,6 +98,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ad.dispose();
           if (identical(_bannerAd, ad)) {
             _bannerAd = null;
+            _bannerAdSize = null;
           }
           if (mounted && _isBannerAdReady) {
             setState(() {
@@ -109,6 +119,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _refreshTimer?.cancel();
     _bannerAd?.dispose();
     _bannerAd = null;
+    _bannerAdSize = null;
     super.dispose();
   }
 
@@ -140,35 +151,43 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final double bannerHeight = (_isBannerAdReady && _bannerAd != null)
+        ? (_bannerAdSize?.height ?? _bannerAd!.size.height).toDouble()
+        : 0.0;
+
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor, // Themed background
       body: SafeArea(
         child: Column(
           children: [
             Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final isDesktop = constraints.maxWidth > 1024;
-                  final isTablet = constraints.maxWidth >= 600 && constraints.maxWidth <= 1024;
+              child: ClipRect(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final isDesktop = constraints.maxWidth > 1024;
+                    final isTablet = constraints.maxWidth >= 600 && constraints.maxWidth <= 1024;
+                    final double horizontalPadding = isDesktop
+                        ? 48
+                        : (isTablet ? 32 : (constraints.maxWidth <= 340 ? 10 : 16));
 
-                  int crossAxisCount = 3;
-                  if (isTablet) crossAxisCount = 4;
-                  if (isDesktop) crossAxisCount = 6;
+                    int crossAxisCount = 3;
+                    if (isTablet) crossAxisCount = 4;
+                    if (isDesktop) crossAxisCount = 6;
 
-                  return Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 1200),
-                      child: RefreshIndicator(
-                        onRefresh: _fetchData,
-                        color: const Color(0xFFC9A96E),
-                        child: ListView(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: isDesktop
-                                ? 48
-                                : (isTablet ? 32 : (constraints.maxWidth <= 340 ? 10 : 16)),
-                            vertical: 24,
-                          ),
-                          children: [
+                    return Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 1200),
+                        child: RefreshIndicator(
+                          onRefresh: _fetchData,
+                          color: const Color(0xFFC9A96E),
+                          child: ListView(
+                            padding: EdgeInsets.fromLTRB(
+                              horizontalPadding,
+                              24,
+                              horizontalPadding,
+                              bannerHeight > 0 ? bannerHeight + 16 : 24,
+                            ),
+                            children: [
                             // Welcome Header
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -367,7 +386,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         _MiniCalcButton(icon: Icons.show_chart, label: 'CAGR', onTap: () => context.push('/calculator/cagr')),
                       ].animate(interval: 50.ms).fade(),
                     ),
-                    const SizedBox(height: 48),
+                    const SizedBox(height: 24),
                   ],
                 ),
               ),
@@ -375,6 +394,7 @@ class _HomeScreenState extends State<HomeScreen> {
             );
             },
         ),
+              ),
             ),
             _buildBottomBannerAd(context),
           ],
@@ -388,54 +408,62 @@ class _HomeScreenState extends State<HomeScreen> {
       return const SizedBox.shrink();
     }
 
-    return Semantics(
-      label: 'Sponsored advertisement banner',
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.only(top: 6, bottom: 4),
-        decoration: BoxDecoration(
-          color: Theme.of(context).scaffoldBackgroundColor,
-          border: Border(
-            top: BorderSide(
-              color: Theme.of(context).dividerColor.withValues(alpha: 0.25),
+    final AdSize effectiveSize = _bannerAdSize ?? _bannerAd!.size;
+
+    return SafeArea(
+      top: false,
+      child: Semantics(
+        label: 'Sponsored advertisement banner',
+        child: Container(
+          key: const ValueKey('home_bottom_banner_container'),
+          width: double.infinity,
+          padding: const EdgeInsets.only(top: 6, bottom: 4),
+          decoration: BoxDecoration(
+            color: Theme.of(context).scaffoldBackgroundColor,
+            border: Border(
+              top: BorderSide(
+                color: Theme.of(context).dividerColor.withValues(alpha: 0.25),
+              ),
             ),
           ),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(
-                color: Theme.of(context).cardColor.withValues(alpha: 0.6),
-                borderRadius: BorderRadius.circular(4),
-                border: Border.all(
-                  color: Theme.of(context).dividerColor.withValues(alpha: 0.3),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).cardColor.withValues(alpha: 0.6),
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(
+                    color: Theme.of(context).dividerColor.withValues(alpha: 0.3),
+                  ),
+                ),
+                child: Text(
+                  'ADVERTISEMENT',
+                  style: TextStyle(
+                    fontSize: 9,
+                    letterSpacing: 0.8,
+                    fontWeight: FontWeight.w600,
+                    color: Theme.of(context)
+                        .textTheme
+                        .bodySmall
+                        ?.color
+                        ?.withValues(alpha: 0.7),
+                  ),
                 ),
               ),
-              child: Text(
-                'ADVERTISEMENT',
-                style: TextStyle(
-                  fontSize: 9,
-                  letterSpacing: 0.8,
-                  fontWeight: FontWeight.w600,
-                  color: Theme.of(context)
-                      .textTheme
-                      .bodySmall
-                      ?.color
-                      ?.withValues(alpha: 0.7),
+              const SizedBox(height: 4),
+              Center(
+                child: ClipRect(
+                  child: SizedBox(
+                    width: effectiveSize.width.toDouble(),
+                    height: effectiveSize.height.toDouble(),
+                    child: AdWidget(ad: _bannerAd!),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 4),
-            Center(
-              child: SizedBox(
-                width: _bannerAd!.size.width.toDouble(),
-                height: _bannerAd!.size.height.toDouble(),
-                child: AdWidget(ad: _bannerAd!),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

@@ -5,6 +5,7 @@ import '../models/data_trust_models.dart';
 import '../models/fd_rate.dart';
 import '../services/rate_freshness_service.dart';
 import '../services/verified_rate_service.dart';
+import '../utils/date_formatter.dart';
 
 /// Shows a bottom sheet explaining the verification status of a rate.
 /// Tappable from any VerificationBadge.
@@ -524,7 +525,7 @@ class _VerificationDetailSheetContentState extends State<_VerificationDetailShee
     switch (freshness) {
       case RateFreshness.recentlyVerified: return const Color(0xFF10B981);
       case RateFreshness.verifiedRecently: return const Color(0xFF10B981);
-      case RateFreshness.olderData: return const Color(0xFFF59E0B);
+      case RateFreshness.olderData: return Colors.grey;
       case RateFreshness.verificationRequired: return Colors.grey;
       case RateFreshness.pendingReview: return const Color(0xFFF59E0B);
       case RateFreshness.suspicious: return const Color(0xFFEF4444);
@@ -544,6 +545,6 @@ class _VerificationDetailSheetContentState extends State<_VerificationDetailShee
   }
 
   static String _formatDate(DateTime date) {
-    return '${date.day}/${date.month}/${date.year}';
+    return DateFormatter.formatStandardDate(date);
   }
 }

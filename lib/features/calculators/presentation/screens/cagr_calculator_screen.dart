@@ -8,6 +8,7 @@ import 'package:fincalc_pro/features/history/presentation/helper/calculation_his
 import 'package:flutter/material.dart';
 
 import '../../../../core/utils/calculator_share_helper.dart';
+import '../../../../core/utils/indian_number_input_formatter.dart';
 import '../../../../core/utils/responsive.dart';
 
 class CagrCalculatorScreen extends StatefulWidget {
@@ -18,8 +19,8 @@ class CagrCalculatorScreen extends StatefulWidget {
 }
 
 class _CagrCalculatorScreenState extends State<CagrCalculatorScreen> {
-  final TextEditingController _beginCtrl = TextEditingController(text: '10000');
-  final TextEditingController _endCtrl = TextEditingController(text: '20000');
+  final TextEditingController _beginCtrl = TextEditingController(text: '10,000');
+  final TextEditingController _endCtrl = TextEditingController(text: '20,000');
   final TextEditingController _yearsCtrl = TextEditingController(text: '5');
 
   double _cagr = 0;
@@ -32,8 +33,8 @@ class _CagrCalculatorScreenState extends State<CagrCalculatorScreen> {
   }
 
   void _calculateCagr() {
-    final double begin = double.tryParse(_beginCtrl.text) ?? 10000;
-    final double end = double.tryParse(_endCtrl.text) ?? 20000;
+    final double begin = IndianNumberInputFormatter.tryParse(_beginCtrl.text) ?? 10000;
+    final double end = IndianNumberInputFormatter.tryParse(_endCtrl.text) ?? 20000;
     final double years = double.tryParse(_yearsCtrl.text) ?? 5;
     
     _cagr = FinancialMath.calculateCAGR(
@@ -117,9 +118,9 @@ class _CagrCalculatorScreenState extends State<CagrCalculatorScreen> {
             GlassmorphicCard(
               child: Column(
                 children: [
-                  _buildTextField('Beginning Value', _beginCtrl),
+                  _buildTextField('Beginning Value', _beginCtrl, isCurrency: true),
                   const SizedBox(height: 16),
-                  _buildTextField('Ending Value', _endCtrl),
+                  _buildTextField('Ending Value', _endCtrl, isCurrency: true),
                   const SizedBox(height: 16),
                   _buildTextField('Number of Years', _yearsCtrl),
                 ],
@@ -157,7 +158,11 @@ class _CagrCalculatorScreenState extends State<CagrCalculatorScreen> {
     );
   }
 
-  Widget _buildTextField(String label, TextEditingController controller) {
+  Widget _buildTextField(
+    String label,
+    TextEditingController controller, {
+    bool isCurrency = false,
+  }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -166,7 +171,11 @@ class _CagrCalculatorScreenState extends State<CagrCalculatorScreen> {
         TextField(
           controller: controller,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: isCurrency
+              ? [IndianNumberInputFormatter(allowDecimals: true)]
+              : null,
           decoration: InputDecoration(
+            prefixText: isCurrency ? '₹ ' : null,
             filled: true,
             fillColor: Theme.of(context).cardColor,
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),

@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../core/utils/calculator_share_helper.dart';
+import '../../../../core/utils/indian_number_input_formatter.dart';
 import '../../../../core/utils/responsive.dart';
 
 class StockReturnCalculatorScreen extends StatefulWidget {
@@ -44,11 +45,11 @@ class _StockReturnCalculatorScreenState extends State<StockReturnCalculatorScree
   }
 
   void _calculateReturn() {
-    final double buy = double.tryParse(_buyPriceCtrl.text) ?? 0;
-    final double sell = double.tryParse(_sellPriceCtrl.text) ?? 0;
+    final double buy = IndianNumberInputFormatter.tryParse(_buyPriceCtrl.text) ?? 0;
+    final double sell = IndianNumberInputFormatter.tryParse(_sellPriceCtrl.text) ?? 0;
     final double qty = double.tryParse(_qtyCtrl.text) ?? 0;
     final double brokerageRate = double.tryParse(_brokerageCtrl.text) ?? 0;
-    final double divPerShare = double.tryParse(_dividendCtrl.text) ?? 0;
+    final double divPerShare = IndianNumberInputFormatter.tryParse(_dividendCtrl.text) ?? 0;
     double years = double.tryParse(_yearsCtrl.text) ?? 1;
     if (years <= 0) years = 1;
 
@@ -155,9 +156,9 @@ class _StockReturnCalculatorScreenState extends State<StockReturnCalculatorScree
                 children: [
                   Row(
                     children: [
-                      Expanded(child: _buildTextField('Buy Price (₹)', _buyPriceCtrl)),
+                      Expanded(child: _buildTextField('Buy Price (₹)', _buyPriceCtrl, isCurrency: true)),
                       const SizedBox(width: 16),
-                      Expanded(child: _buildTextField('Sell Price (₹)', _sellPriceCtrl)),
+                      Expanded(child: _buildTextField('Sell Price (₹)', _sellPriceCtrl, isCurrency: true)),
                     ],
                   ),
                   const SizedBox(height: 16),
@@ -173,7 +174,7 @@ class _StockReturnCalculatorScreenState extends State<StockReturnCalculatorScree
                     children: [
                       Expanded(child: _buildTextField('Brokerage (%)', _brokerageCtrl)),
                       const SizedBox(width: 16),
-                      Expanded(child: _buildTextField('Dividend/Yr (₹)', _dividendCtrl)),
+                      Expanded(child: _buildTextField('Dividend/Yr (₹)', _dividendCtrl, isCurrency: true)),
                     ],
                   ),
                 ],
@@ -223,7 +224,11 @@ class _StockReturnCalculatorScreenState extends State<StockReturnCalculatorScree
     );
   }
 
-  Widget _buildTextField(String label, TextEditingController controller) {
+  Widget _buildTextField(
+    String label,
+    TextEditingController controller, {
+    bool isCurrency = false,
+  }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -232,6 +237,9 @@ class _StockReturnCalculatorScreenState extends State<StockReturnCalculatorScree
         TextField(
           controller: controller,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: isCurrency
+              ? [IndianNumberInputFormatter(allowDecimals: true)]
+              : null,
           decoration: InputDecoration(
             filled: true,
             fillColor: Theme.of(context).cardColor,

@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../core/utils/calculator_share_helper.dart';
+import '../../../../core/utils/indian_number_input_formatter.dart';
 import '../../../../core/utils/responsive.dart';
 
 class GstCalculatorScreen extends StatefulWidget {
@@ -20,7 +21,7 @@ class GstCalculatorScreen extends StatefulWidget {
 }
 
 class _GstCalculatorScreenState extends State<GstCalculatorScreen> {
-  final TextEditingController _amountController = TextEditingController(text: '1000');
+  final TextEditingController _amountController = TextEditingController(text: '1,000');
   double _gstRate = 18.0;
   bool _isExclusive = true;
 
@@ -40,7 +41,7 @@ class _GstCalculatorScreenState extends State<GstCalculatorScreen> {
   }
 
   void _calculateGst() {
-    final double amount = double.tryParse(_amountController.text) ?? 0;
+    final double amount = IndianNumberInputFormatter.tryParse(_amountController.text) ?? 0;
     final result = FinancialMath.calculateGST(
       amount: amount,
       gstRate: _gstRate,
@@ -136,7 +137,11 @@ class _GstCalculatorScreenState extends State<GstCalculatorScreen> {
                   TextField(
                     controller: _amountController,
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    inputFormatters: [
+                      IndianNumberInputFormatter(allowDecimals: true),
+                    ],
                     decoration: InputDecoration(
+                      prefixText: '₹ ',
                       filled: true,
                       fillColor: Theme.of(context).cardColor,
                       border: OutlineInputBorder(

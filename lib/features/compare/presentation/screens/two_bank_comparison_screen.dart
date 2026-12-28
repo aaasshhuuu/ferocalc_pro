@@ -346,27 +346,49 @@ class _TwoBankComparisonScreenState extends State<TwoBankComparisonScreen> {
             ),
           ),
           const SizedBox(width: 8),
-          SegmentedButton<CustomerType>(
-            key: const ValueKey('two_bank_customer_segmented_button'),
-            segments: const [
-              ButtonSegment(
-                value: CustomerType.regular,
-                label: Text('Regular', style: TextStyle(fontSize: 11.5)),
-              ),
-              ButtonSegment(
-                value: CustomerType.seniorCitizen,
-                label: Text('Senior', style: TextStyle(fontSize: 11.5)),
-              ),
-            ],
-            selected: {_customerType},
-            onSelectionChanged: (val) {
-              setState(() => _customerType = val.first);
-            },
-            style: ButtonStyle(
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              visualDensity: VisualDensity.compact,
-              side: WidgetStateProperty.all(
-                BorderSide(color: isDark ? Colors.white24 : Colors.black12),
+          Flexible(
+            child: SegmentedButton<CustomerType>(
+              key: const ValueKey('two_bank_customer_segmented_button'),
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(
+                  value: CustomerType.regular,
+                  label: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      'Regular',
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(fontSize: 11.5),
+                    ),
+                  ),
+                ),
+                ButtonSegment(
+                  value: CustomerType.seniorCitizen,
+                  label: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      'Senior',
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(fontSize: 11.5),
+                    ),
+                  ),
+                ),
+              ],
+              selected: {_customerType},
+              onSelectionChanged: (val) {
+                setState(() => _customerType = val.first);
+              },
+              style: ButtonStyle(
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                visualDensity: VisualDensity.compact,
+                padding: WidgetStateProperty.all(
+                  const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                ),
+                side: WidgetStateProperty.all(
+                  BorderSide(color: isDark ? Colors.white24 : Colors.black12),
+                ),
               ),
             ),
           ),
@@ -771,8 +793,12 @@ class _TwoBankComparisonScreenState extends State<TwoBankComparisonScreen> {
 
           _buildSideBySideMetricRow(
             label: 'Minimum FD Deposit',
-            valA: infoA != null ? FinancialMath.formatCurrencyRounded(infoA.minFdAmount.toDouble()) : 'Not available',
-            valB: infoB != null ? FinancialMath.formatCurrencyRounded(infoB.minFdAmount.toDouble()) : 'Not available',
+            valA: infoA != null && infoA.minFdAmount > 0
+                ? FinancialMath.formatCurrencyRounded(infoA.minFdAmount.toDouble())
+                : 'Not available',
+            valB: infoB != null && infoB.minFdAmount > 0
+                ? FinancialMath.formatCurrencyRounded(infoB.minFdAmount.toDouble())
+                : 'Not available',
             isDark: isDark,
           ),
           const Divider(height: 16),

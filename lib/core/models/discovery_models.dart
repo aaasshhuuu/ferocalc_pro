@@ -245,8 +245,16 @@ class FdDiscoveryMatch {
   /// Effective compounding periods per year
   int get compoundingPeriodsPerYear => compoundingFrequency.periodsPerYear;
 
-  /// Formatted deposit range string
+  /// Formatted deposit range string. Never renders "₹0" when minDeposit <= 0.
   String get depositRangeLabel {
+    final bool hasMin = minDeposit > 0;
+    if (!hasMin && maxDeposit == null) {
+      return '';
+    }
+    if (!hasMin && maxDeposit != null) {
+      final maxStr = FinancialMath.formatCurrencyRounded(maxDeposit!);
+      return 'Up to $maxStr';
+    }
     final minStr = FinancialMath.formatCurrencyRounded(minDeposit);
     if (maxDeposit == null) {
       return 'Min $minStr (No upper limit)';

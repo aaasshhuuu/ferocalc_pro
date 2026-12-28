@@ -8,6 +8,7 @@ import '../../../../core/models/verified_fd_rate.dart';
 import '../../../../core/services/verified_rate_service.dart';
 import '../../../../core/utils/date_formatter.dart';
 import '../../../../core/utils/financial_math.dart' hide CompoundingFrequency;
+import '../../../../core/utils/indian_number_input_formatter.dart';
 import '../../../../core/utils/responsive.dart';
 import '../../../../core/widgets/custom_app_bar.dart';
 import '../../../../core/widgets/glassmorphic_card.dart';
@@ -70,7 +71,9 @@ class _SmartFdDiscoveryScreenState extends State<SmartFdDiscoveryScreen> {
     final tenureVal = widget.initialTenureYears ?? 1;
     final isSenior = widget.initialIsSeniorCitizen ?? false;
 
-    _amountController = TextEditingController(text: deposit.toInt().toString());
+    _amountController = TextEditingController(
+      text: IndianNumberInputFormatter.format(deposit),
+    );
     _tenureController = TextEditingController(text: tenureVal.toString());
 
     _criteria = FdDiscoveryCriteria(
@@ -363,7 +366,10 @@ class _SmartFdDiscoveryScreenState extends State<SmartFdDiscoveryScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
                       'Smart FD Discovery',
@@ -373,7 +379,6 @@ class _SmartFdDiscoveryScreenState extends State<SmartFdDiscoveryScreen> {
                         color: isDark ? Colors.white : Colors.black87,
                       ),
                     ),
-                    const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                       decoration: BoxDecoration(
@@ -424,19 +429,24 @@ class _SmartFdDiscoveryScreenState extends State<SmartFdDiscoveryScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Your Investment Criteria',
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.bold,
-                  color: isDark ? Colors.white : Colors.black87,
+              Expanded(
+                child: Text(
+                  'Your Investment Criteria',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    color: isDark ? Colors.white : Colors.black87,
+                  ),
                 ),
               ),
+              const SizedBox(width: 8),
               InkWell(
                 onTap: () {
                   setState(() {
                     _criteria = const FdDiscoveryCriteria();
-                    _amountController.text = '100000';
+                    _amountController.text = IndianNumberInputFormatter.format(100000);
                     _tenureController.text = '1';
                   });
                   _runMatching();
@@ -463,6 +473,9 @@ class _SmartFdDiscoveryScreenState extends State<SmartFdDiscoveryScreen> {
           TextFormField(
             controller: _amountController,
             keyboardType: TextInputType.number,
+            inputFormatters: [
+              IndianNumberInputFormatter(allowDecimals: false, maxIntegerDigits: 10),
+            ],
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.bold,
@@ -482,7 +495,7 @@ class _SmartFdDiscoveryScreenState extends State<SmartFdDiscoveryScreen> {
               ),
             ),
             onChanged: (val) {
-              final parsed = double.tryParse(val) ?? 0;
+              final parsed = IndianNumberInputFormatter.tryParse(val) ?? 0;
               if (parsed > 0) {
                 _updateCriteria(_criteria.copyWith(depositAmount: parsed));
               }
@@ -512,7 +525,7 @@ class _SmartFdDiscoveryScreenState extends State<SmartFdDiscoveryScreen> {
                       color: isSelected ? gold : Colors.transparent,
                     ),
                     onPressed: () {
-                      _amountController.text = amt.toInt().toString();
+                      _amountController.text = IndianNumberInputFormatter.format(amt);
                       _updateCriteria(_criteria.copyWith(depositAmount: amt));
                     },
                   ),
@@ -534,8 +547,8 @@ class _SmartFdDiscoveryScreenState extends State<SmartFdDiscoveryScreen> {
           const SizedBox(height: 6),
           Row(
             children: [
-              Expanded(
-                flex: 2,
+              SizedBox(
+                width: 84,
                 child: TextFormField(
                   controller: _tenureController,
                   keyboardType: TextInputType.number,
@@ -546,7 +559,7 @@ class _SmartFdDiscoveryScreenState extends State<SmartFdDiscoveryScreen> {
                   ),
                   decoration: InputDecoration(
                     isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                     filled: true,
                     fillColor: isDark ? const Color(0xFF132235) : Colors.grey[100],
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
@@ -565,22 +578,7 @@ class _SmartFdDiscoveryScreenState extends State<SmartFdDiscoveryScreen> {
               ),
               const SizedBox(width: 8),
               Expanded(
-                flex: 3,
-                child: SegmentedButton<TenureUnit>(
-                  segments: const [
-                    ButtonSegment(value: TenureUnit.days, label: Text('Days', style: TextStyle(fontSize: 11))),
-                    ButtonSegment(value: TenureUnit.months, label: Text('Months', style: TextStyle(fontSize: 11))),
-                    ButtonSegment(value: TenureUnit.years, label: Text('Years', style: TextStyle(fontSize: 11))),
-                  ],
-                  selected: {_criteria.tenureUnit},
-                  onSelectionChanged: (set) {
-                    _updateCriteria(_criteria.copyWith(tenureUnit: set.first));
-                  },
-                  style: const ButtonStyle(
-                    visualDensity: VisualDensity.compact,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                ),
+                child: _buildTenureUnitToggle(isDark),
               ),
             ],
           ),
@@ -640,9 +638,32 @@ class _SmartFdDiscoveryScreenState extends State<SmartFdDiscoveryScreen> {
                     ),
                     const SizedBox(height: 6),
                     SegmentedButton<CustomerCategory>(
+                      showSelectedIcon: false,
                       segments: const [
-                        ButtonSegment(value: CustomerCategory.regular, label: Text('Regular', style: TextStyle(fontSize: 11))),
-                        ButtonSegment(value: CustomerCategory.seniorCitizen, label: Text('Senior Citizen', style: TextStyle(fontSize: 11))),
+                        ButtonSegment(
+                          value: CustomerCategory.regular,
+                          label: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              'Regular',
+                              maxLines: 1,
+                              softWrap: false,
+                              style: TextStyle(fontSize: 11.5),
+                            ),
+                          ),
+                        ),
+                        ButtonSegment(
+                          value: CustomerCategory.seniorCitizen,
+                          label: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              'Senior Citizen',
+                              maxLines: 1,
+                              softWrap: false,
+                              style: TextStyle(fontSize: 11.5),
+                            ),
+                          ),
+                        ),
                       ],
                       selected: {_criteria.customerCategory},
                       onSelectionChanged: (set) {
@@ -651,6 +672,9 @@ class _SmartFdDiscoveryScreenState extends State<SmartFdDiscoveryScreen> {
                       style: const ButtonStyle(
                         visualDensity: VisualDensity.compact,
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        padding: WidgetStatePropertyAll(
+                          EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        ),
                       ),
                     ),
                   ],
@@ -963,7 +987,10 @@ class _SmartFdDiscoveryScreenState extends State<SmartFdDiscoveryScreen> {
                         ],
                       ),
                       const SizedBox(height: 2),
-                      Row(
+                      Wrap(
+                        spacing: 4,
+                        runSpacing: 2,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Text(
                             bank.typeLabel,
@@ -1096,30 +1123,35 @@ class _SmartFdDiscoveryScreenState extends State<SmartFdDiscoveryScreen> {
                 ),
               ],
             ),
-            const SizedBox(height: 4),
-            Row(
-              children: [
-                Icon(Icons.layers_outlined, size: 12, color: isDark ? Colors.white38 : Colors.black38),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: Text(
-                    'Deposit Limits: ${match.depositRangeLabel}',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: isDark ? Colors.white70 : Colors.black54,
+            if (match.depositRangeLabel.isNotEmpty || match.verifiedAt != null) ...[
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  if (match.depositRangeLabel.isNotEmpty) ...[
+                    Icon(Icons.layers_outlined, size: 12, color: isDark ? Colors.white38 : Colors.black38),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        'Deposit Limits: ${match.depositRangeLabel}',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: isDark ? Colors.white70 : Colors.black54,
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-                if (match.verifiedAt != null)
-                  Text(
-                    'Verified ${DateFormatter.formatRelative(match.verifiedAt!)}',
-                    style: TextStyle(
-                      fontSize: 10,
-                      color: isDark ? Colors.white38 : Colors.black38,
+                  ] else
+                    const Spacer(),
+                  if (match.verifiedAt != null)
+                    Text(
+                      'Updated on ${DateFormatter.formatStandardDate(match.verifiedAt!)}',
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: isDark ? Colors.white38 : Colors.black38,
+                      ),
                     ),
-                  ),
-              ],
-            ),
+                ],
+              ),
+            ],
             const Divider(height: 20),
 
             // Actions: Official Source Link + Add to Compare + Calculate Returns
@@ -1324,7 +1356,7 @@ class _SmartFdDiscoveryScreenState extends State<SmartFdDiscoveryScreen> {
                   onPressed: () {
                     setState(() {
                       _criteria = const FdDiscoveryCriteria();
-                      _amountController.text = '100000';
+                      _amountController.text = IndianNumberInputFormatter.format(100000);
                       _tenureController.text = '1';
                     });
                     _runMatching();
@@ -1345,6 +1377,65 @@ class _SmartFdDiscoveryScreenState extends State<SmartFdDiscoveryScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildTenureUnitToggle(bool isDark) {
+    return Container(
+      key: const ValueKey('tenure_unit_segmented_control'),
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF132235) : Colors.grey[200],
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: isDark ? Colors.white12 : Colors.black12,
+        ),
+      ),
+      child: Row(
+        children: TenureUnit.values.map((unit) {
+          final isSelected = _criteria.tenureUnit == unit;
+          return Expanded(
+            child: Semantics(
+              button: true,
+              selected: isSelected,
+              label: unit.label,
+              child: InkWell(
+                key: ValueKey('tenure_unit_${unit.name}'),
+                onTap: () => _updateCriteria(_criteria.copyWith(tenureUnit: unit)),
+                borderRadius: BorderRadius.circular(8),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 9),
+                  decoration: BoxDecoration(
+                    color: isSelected
+                        ? gold.withValues(alpha: 0.2)
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(8),
+                    border: isSelected
+                        ? Border.all(color: gold.withValues(alpha: 0.7))
+                        : null,
+                  ),
+                  alignment: Alignment.center,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      unit.label,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                        color: isSelected
+                            ? gold
+                            : (isDark ? Colors.white70 : Colors.black87),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }).toList(),
       ),
     );
   }

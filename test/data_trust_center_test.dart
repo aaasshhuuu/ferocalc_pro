@@ -204,7 +204,7 @@ void main() {
       });
 
       expect(infoStale.consumerState, ConsumerFreshnessState.olderData);
-      expect(infoStale.consumerState.label, 'Older data — verify with bank');
+      expect(infoStale.consumerState.label, 'Verify latest rate with bank');
     });
   });
 
