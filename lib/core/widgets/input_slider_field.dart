@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../utils/indian_number_input_formatter.dart';
 import 'custom_slider.dart';
 import 'custom_text_field.dart';
 
@@ -15,6 +16,7 @@ class InputSliderField extends StatefulWidget {
     this.prefix,
     this.suffix,
     this.divisions,
+    this.formatIndianNumber,
   }) : super(key: key);
 
   final String label;
@@ -27,6 +29,7 @@ class InputSliderField extends StatefulWidget {
   final String? suffix;
   final ValueChanged<double> onChanged;
   final int? divisions;
+  final bool? formatIndianNumber;
 
   @override
   State<InputSliderField> createState() => _InputSliderFieldState();
@@ -35,6 +38,10 @@ class InputSliderField extends StatefulWidget {
 class _InputSliderFieldState extends State<InputSliderField> {
   late TextEditingController _controller;
   late FocusNode _focusNode;
+
+  bool get _useIndianFormatting =>
+      widget.formatIndianNumber ??
+      ((widget.prefix ?? widget.prefixText)?.contains('₹') ?? false);
 
   @override
   void initState() {
@@ -61,6 +68,12 @@ class _InputSliderFieldState extends State<InputSliderField> {
   }
 
   String _formatValue(double value) {
+    if (_useIndianFormatting) {
+      return IndianNumberInputFormatter.format(
+        value,
+        allowDecimals: true,
+      );
+    }
     if (value == value.truncateToDouble()) {
       return value.toStringAsFixed(0);
     }
@@ -68,7 +81,7 @@ class _InputSliderFieldState extends State<InputSliderField> {
   }
 
   void _onTextChanged(String text) {
-    final val = double.tryParse(text.replaceAll(',', ''));
+    final val = IndianNumberInputFormatter.tryParse(text);
     if (val != null && val >= widget.min && val <= widget.max) {
       widget.onChanged(val);
     }
@@ -90,7 +103,7 @@ class _InputSliderFieldState extends State<InputSliderField> {
             ),
             const SizedBox(width: 8),
             SizedBox(
-              width: 120,
+              width: _useIndianFormatting ? 132 : 120,
               child: CustomTextField(
                 controller: _controller,
                 focusNode: _focusNode,
@@ -98,6 +111,9 @@ class _InputSliderFieldState extends State<InputSliderField> {
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 prefixText: widget.prefix ?? widget.prefixText,
                 suffixText: widget.suffix ?? widget.suffixText,
+                inputFormatters: _useIndianFormatting
+                    ? [IndianNumberInputFormatter(allowDecimals: true)]
+                    : null,
                 onChanged: _onTextChanged,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               ),

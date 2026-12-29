@@ -99,8 +99,12 @@ android {
                 // unconfigured release signing causes :app:packageRelease to fail safely.
                 signingConfig = signingConfigs.getByName("release")
             }
-            isMinifyEnabled = false
+            isMinifyEnabled = true
             isShrinkResources = false
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 }
@@ -113,4 +117,11 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    // Google AdMob Mediation Adapters aligned with google_mobile_ads 9.1.0 (play-services-ads 25.4.0)
+    implementation("com.google.ads.mediation:facebook:6.22.0.1")
+    implementation("com.google.ads.mediation:unity:4.20.1.0")
+    implementation("com.unity3d.ads:unity-ads:4.20.1")
 }

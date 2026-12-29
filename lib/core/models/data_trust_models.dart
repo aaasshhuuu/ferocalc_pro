@@ -15,7 +15,7 @@ enum ConsumerFreshnessState {
       case ConsumerFreshnessState.verificationUpdatePending:
         return 'Verification update pending';
       case ConsumerFreshnessState.olderData:
-        return 'Older data — verify with bank';
+        return 'Verify latest rate with bank';
       case ConsumerFreshnessState.sourceUnavailable:
         return 'Source temporarily unavailable';
       case ConsumerFreshnessState.freshnessInfoUnavailable:
@@ -30,7 +30,7 @@ enum ConsumerFreshnessState {
       case ConsumerFreshnessState.verificationUpdatePending:
         return 'Update Pending';
       case ConsumerFreshnessState.olderData:
-        return 'Older Data';
+        return 'Verify with Bank';
       case ConsumerFreshnessState.sourceUnavailable:
         return 'Unavailable';
       case ConsumerFreshnessState.freshnessInfoUnavailable:
@@ -117,7 +117,7 @@ class RateFreshnessInfo {
       case ConsumerFreshnessState.verificationUpdatePending:
         return 'An update was collected from the bank website and is awaiting verification review. Published rate remains active.';
       case ConsumerFreshnessState.olderData:
-        return 'Last verified check was over 24 hours ago. Scheduled re-verification pending.';
+        return 'Scheduled re-verification is pending. Please verify the latest rate with the bank.';
       case ConsumerFreshnessState.sourceUnavailable:
         return 'Official source check is temporarily retrying. Published verified rates remain valid until updated.';
       case ConsumerFreshnessState.freshnessInfoUnavailable:

@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../core/utils/calculator_share_helper.dart';
+import '../../../../core/utils/indian_number_input_formatter.dart';
 import '../../../../core/utils/responsive.dart';
 import '../../../../core/widgets/calculator_purpose_card.dart';
 import '../../../../core/widgets/custom_app_bar.dart';
@@ -287,7 +288,9 @@ class _GoalPlannerScreenState extends State<GoalPlannerScreen>
   }
 
   void _showUpdateSavingsDialog(FinancialGoal goal) {
-    final ctrl = TextEditingController(text: goal.currentSavings.toStringAsFixed(0));
+    final ctrl = TextEditingController(
+      text: IndianNumberInputFormatter.format(goal.currentSavings),
+    );
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -304,6 +307,9 @@ class _GoalPlannerScreenState extends State<GoalPlannerScreen>
             TextField(
               controller: ctrl,
               keyboardType: TextInputType.number,
+              inputFormatters: [
+                IndianNumberInputFormatter(allowDecimals: false),
+              ],
               autofocus: true,
               decoration: const InputDecoration(
                 labelText: 'Current Saved Amount (₹)',

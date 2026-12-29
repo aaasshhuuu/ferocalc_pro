@@ -3,6 +3,8 @@ import '../models/bank.dart';
 import '../models/fd_rate.dart';
 import '../services/rate_display_config.dart';
 import '../services/rate_freshness_service.dart';
+import '../utils/date_formatter.dart';
+import '../utils/financial_math.dart';
 import 'verification_badge.dart';
 
 /// Production-grade FD rate card that always shows full context:
@@ -37,6 +39,22 @@ class FdRateCard extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     const gold = Color(0xFFC9A96E);
     final freshness = RateFreshnessService.getRateFreshness(rate);
+    final bool hasMinDeposit = rate.minDeposit != null && rate.minDeposit! > 0;
+    final DateTime? displayDate =
+        rate.verifiedAt ?? rate.updatedAt ?? rate.effectiveFrom;
+    final bool isGenuinelyOld = displayDate != null &&
+        DateTime.now().difference(displayDate).inDays >
+            RateFreshnessService.staleVerifyThresholdDays;
+    final String freshnessLabel = displayDate != null
+        ? 'Updated on ${DateFormatter.formatStandardDate(displayDate)}'
+        : freshness.label;
+    final String? leftDepositOrTermsLabel = hasMinDeposit
+        ? 'Min. Deposit: ${FinancialMath.formatCurrencyRounded(rate.minDeposit!)}'
+        : (rate.compoundingLabel != null && rate.compoundingLabel!.isNotEmpty
+            ? '${rate.compoundingLabel} compounding'
+            : (rate.productType == FdProductType.nonCallable
+                ? 'Non-Callable'
+                : null));
 
     return Semantics(
       container: true,
@@ -225,51 +243,68 @@ class FdRateCard extends StatelessWidget {
                   ),
                   const SizedBox(width: 12),
                   // Tenure
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        tenureLabel ?? _formatTenure(rate.minTenureDays, rate.maxTenureDays),
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: isDark ? Colors.white70 : Colors.black87,
+                  Flexible(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          tenureLabel ?? _formatTenure(rate.minTenureDays, rate.maxTenureDays),
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: isDark ? Colors.white70 : Colors.black87,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      Text(
-                        'Tenure',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: isDark ? Colors.white38 : Colors.black45,
+                        Text(
+                          'Tenure',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: isDark ? Colors.white38 : Colors.black45,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ],
               ),
               const SizedBox(height: 10),
 
-              // Row 3: Deposit info + Freshness
+              // Row 3: Deposit / compounding info + Freshness date
               Row(
                 children: [
-                  if (rate.minDeposit != null)
-                    Text(
-                      'Min. Deposit: \u20B9${_formatAmount(rate.minDeposit!)}',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: isDark ? Colors.white38 : Colors.black45,
+                  if (leftDepositOrTermsLabel != null) ...[
+                    Expanded(
+                      child: Text(
+                        leftDepositOrTermsLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: isDark ? Colors.white38 : Colors.black45,
+                        ),
                       ),
                     ),
-                  const Spacer(),
+                    const SizedBox(width: 8),
+                  ] else
+                    const Spacer(),
                   FreshnessBadge(
-                    freshnessLabel: freshness.label,
-                    isStale: freshness == RateFreshness.verificationRequired ||
-                             freshness == RateFreshness.suspicious,
+                    freshnessLabel: freshnessLabel,
+                    isStale: freshness == RateFreshness.suspicious,
                   ),
                 ],
               ),
+              if (isGenuinelyOld || rate.verificationStatus == VerificationStatus.stale) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'Verify latest rate with bank',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    color: isDark ? Colors.white54 : Colors.black54,
+                  ),
+                ),
+              ],
 
               // Row 4: Source (optional)
               if (showSource && rate.sourceName != null) ...[
@@ -320,12 +355,5 @@ class FdRateCard extends StatelessWidget {
       return months == 1 ? '1 Month' : '$months Months';
     }
     return days == 1 ? '1 Day' : '$days Days';
-  }
-
-  static String _formatAmount(double amount) {
-    if (amount >= 10000000) return '${(amount / 10000000).toStringAsFixed(1)} Cr';
-    if (amount >= 100000) return '${(amount / 100000).toStringAsFixed(1)} L';
-    if (amount >= 1000) return '${(amount / 1000).toStringAsFixed(0)}K';
-    return amount.toStringAsFixed(0);
   }
 }

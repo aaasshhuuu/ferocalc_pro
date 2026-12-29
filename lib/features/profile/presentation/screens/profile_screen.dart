@@ -1,4 +1,5 @@
 import 'package:fincalc_pro/features/profile/presentation/screens/terms_screen.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:get_it/get_it.dart';
@@ -29,16 +30,56 @@ const String _kRegular = 'regular';
 const String _kSeniorCitizen = 'senior_citizen';
 
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({Key? key}) : super(key: key);
+  const ProfileScreen({
+    Key? key,
+    this.debugModeOverride,
+    this.adminFlagOverride,
+  }) : super(key: key);
+
+  @visibleForTesting
+  final bool? debugModeOverride;
+
+  @visibleForTesting
+  final bool? adminFlagOverride;
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
+  static const bool _enableAdminConsoleFlag = bool.fromEnvironment(
+    'ENABLE_ADMIN_CONSOLE',
+    defaultValue: false,
+  );
+
   String _customerType = _kRegular;
   int _unreadNotifications = 0;
   bool _notificationsActive = false;
+  int _versionTapCount = 0;
+  bool _adminUnlockedForSession = false;
+
+  bool get _isDebugMode => widget.debugModeOverride ?? kDebugMode;
+  bool get _hasAdminFlag => widget.adminFlagOverride ?? _enableAdminConsoleFlag;
+  bool get _showAdminSection {
+    if (_isDebugMode) return true;
+    return _hasAdminFlag && _adminUnlockedForSession;
+  }
+
+  void _handleVersionTap() {
+    if (_isDebugMode || !_hasAdminFlag || _adminUnlockedForSession) return;
+    _versionTapCount++;
+    if (_versionTapCount >= 7) {
+      setState(() {
+        _adminUnlockedForSession = true;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Admin console unlocked for this session.'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    }
+  }
 
   FavoriteBanksBloc? _getFavoriteBanksBloc(BuildContext context) {
     try {
@@ -220,9 +261,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _buildDataTrustSection(context),
         const SizedBox(height: 16),
 
-        // --- Administration & Verified Rate Console ---
-        _buildAdminSection(context),
-        const SizedBox(height: 16),
+        if (_showAdminSection) ...[
+          // --- Administration & Verified Rate Console ---
+          _buildAdminSection(context),
+          const SizedBox(height: 16),
+        ],
 
         // --- Legal, Privacy & Disclosures ---
         _buildSectionHeader(
@@ -752,6 +795,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       child: Material(
         color: Colors.transparent,
         child: ListTile(
+          key: const ValueKey('profile_version_tile'),
           leading: Icon(Icons.smartphone,
               color: Theme.of(context).colorScheme.secondary,),
           title: Text('Version',
@@ -761,6 +805,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
               style: TextStyle(
                   color: Theme.of(context).textTheme.bodySmall?.color,
                   fontSize: 14,),),
+          onTap: _hasAdminFlag && !_isDebugMode && !_adminUnlockedForSession
+              ? _handleVersionTap
+              : null,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         ),
       ),

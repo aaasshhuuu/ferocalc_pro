@@ -9,10 +9,12 @@ import '../../../../core/data/bank_rate_repository.dart';
 import '../../../../core/models/bank.dart';
 import '../../../../core/models/fd_rate.dart';
 import '../../../../core/models/verified_fd_rate.dart';
+import '../../../../core/services/affiliate_link_config.dart';
 import '../../../../core/services/rate_display_config.dart';
 import '../../../../core/services/verified_rate_service.dart';
 import '../../../../core/utils/responsive.dart';
 import '../../../../core/widgets/custom_app_bar.dart';
+import '../../../../core/widgets/fd_apply_cta_button.dart';
 import '../../../../core/widgets/glassmorphic_card.dart';
 import '../../../../core/widgets/official_rates_notice_card.dart';
 import '../../../../core/widgets/verification_badge.dart';
@@ -304,6 +306,14 @@ class _BankDetailScreenState extends State<BankDetailScreen> {
     final nonCallableSeniorRates = nonCallableRates.where((r) => r.customerType == CustomerType.seniorCitizen).toList();
 
     final displayName = bank.name;
+    final AffiliateLinkEntry? fdActionLink =
+        AffiliateLinkConfig.instance.resolveOrNull(
+      bankCode: bank.shortName,
+      bankName: bank.name,
+      officialFdUrl:
+          _verifiedRates.isNotEmpty ? _verifiedRates.first.sourceUrl : null,
+      fallbackWebsiteUrl: legacyBank?.website ?? bank.officialWebsite,
+    );
 
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
@@ -315,7 +325,11 @@ class _BankDetailScreenState extends State<BankDetailScreen> {
             padding: Responsive.screenPadding(context),
             children: [
               _buildHeader(context, legacyBank, bank, gold),
-              const SizedBox(height: 24),
+              if (fdActionLink != null) ...[
+                const SizedBox(height: 18),
+                FdApplyCtaButton(entry: fdActionLink),
+              ],
+              const SizedBox(height: 20),
               if (!RateDisplayConfig.isLiveRateDisplayEnabled) ...[
                 OfficialRatesNoticeCard(
                   bankName: displayName,
@@ -344,7 +358,13 @@ class _BankDetailScreenState extends State<BankDetailScreen> {
                   ),
                   const SizedBox(height: 24),
                 ] else if (_verifiedRates.isNotEmpty) ...[
-                  _buildVerifiedRatesCard(context, _verifiedRates, gold),
+                  _buildVerifiedRatesCard(
+                    context,
+                    _verifiedRates,
+                    gold,
+                    bank: bank,
+                    legacyBank: legacyBank,
+                  ),
                   const SizedBox(height: 24),
                 ] else ...[
                   _buildVerifiedEmptyOrErrorBanner(context, bank, gold),
@@ -633,7 +653,13 @@ class _BankDetailScreenState extends State<BankDetailScreen> {
     );
   }
 
-  Widget _buildVerifiedRatesCard(BuildContext context, List<VerifiedFdRate> allRates, Color gold) {
+  Widget _buildVerifiedRatesCard(
+    BuildContext context,
+    List<VerifiedFdRate> allRates,
+    Color gold, {
+    required Bank bank,
+    BankInfo? legacyBank,
+  }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final firstRate = allRates.first;
     final officialDomain = firstRate.bankSourceDomain ?? 'official bank website';
@@ -701,6 +727,12 @@ class _BankDetailScreenState extends State<BankDetailScreen> {
       (label: 'Callable', value: 'CALLABLE'),
       (label: 'Non-Callable', value: 'NON_CALLABLE'),
     ];
+    final VerifiedFdRate? representativeRate =
+        VerifiedRateBadge.pickRepresentativeRate(
+      filtered.isNotEmpty ? filtered : allRates,
+    );
+    final String? fallbackWebsiteUrl =
+        legacyBank?.website ?? bank.officialWebsite;
 
     return GlassmorphicCard(
       child: Column(
@@ -712,14 +744,22 @@ class _BankDetailScreenState extends State<BankDetailScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Row(
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 4,
                       children: [
-                        Text(
+                        const Text(
                           'Verified FD Rates',
                           style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                         ),
-                        SizedBox(width: 8),
-                        VerifiedRateBadge(),
+                        VerifiedRateBadge(
+                          key: const ValueKey('bank_detail_verified_badge'),
+                          rate: representativeRate,
+                          bankName: bank.name,
+                          bankCode: bank.shortName,
+                          fallbackWebsiteUrl: fallbackWebsiteUrl,
+                        ),
                       ],
                     ),
                     const SizedBox(height: 4),
@@ -825,14 +865,19 @@ class _BankDetailScreenState extends State<BankDetailScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        sec.title,
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.bold,
-                          color: isDark ? Colors.white70 : Colors.black87,
+                      Expanded(
+                        child: Text(
+                          sec.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.bold,
+                            color: isDark ? Colors.white70 : Colors.black87,
+                          ),
                         ),
                       ),
+                      const SizedBox(width: 8),
                       Text(
                         '${sec.slabs.length} ${sec.slabs.length == 1 ? 'slab' : 'slabs'}',
                         style: TextStyle(

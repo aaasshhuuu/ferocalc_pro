@@ -268,8 +268,10 @@ class _SipCalculatorScreenState extends State<SipCalculatorScreen> with SingleTi
             ),
           ),
           const SizedBox(height: 16),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          Wrap(
+            alignment: WrapAlignment.spaceEvenly,
+            spacing: 12,
+            runSpacing: 8,
             children: [
               _legendItem('Total Invested', const Color(0xFF1A5276)),
               _legendItem('Wealth Gained', const Color(0xFF00E676)),
@@ -282,6 +284,7 @@ class _SipCalculatorScreenState extends State<SipCalculatorScreen> with SingleTi
 
   Widget _legendItem(String label, Color color) {
     return Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
         Container(width: 12, height: 12, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(3))),
         const SizedBox(width: 6),

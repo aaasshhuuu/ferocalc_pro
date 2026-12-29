@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
+import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -626,6 +627,124 @@ void main() {
 
       await tester.pumpWidget(const SizedBox());
       await tester.pump();
+    });
+  });
+
+  group('AdService Mediation AdapterStatus Logging & Post-Frame Init', () {
+    test('logs each AdapterStatus cleanly when debug mode is enabled and suppresses in release mode', () async {
+      final List<String> logs = <String>[];
+      final InitializationStatus mockStatus = InitializationStatus(
+        <String, AdapterStatus>{
+          'com.google.android.gms.ads.MobileAds': AdapterStatus(
+            AdapterInitializationState.ready,
+            'AdMob initialized',
+            0.042,
+          ),
+          'com.google.ads.mediation.facebook.FacebookMediationAdapter':
+              AdapterStatus(
+            AdapterInitializationState.ready,
+            'Meta Audience Network ready',
+            0.125,
+          ),
+          'com.google.ads.mediation.unity.UnityMediationAdapter':
+              AdapterStatus(
+            AdapterInitializationState.notReady,
+            'Unity Ads awaiting game ID from AdMob UI',
+            0.015,
+          ),
+        },
+      );
+
+      // 1. Debug mode enabled -> logs every adapter status
+      adService.configureForTesting(
+        platformSupportedOverride: true,
+        debugModeOverride: true,
+        debugLogOverride: logs.add,
+        mobileAdsStatusInitializerOverride: () async => mockStatus,
+        interstitialLoaderOverride: ({
+          required String adUnitId,
+          required void Function(TestableFullScreenAd ad) onLoaded,
+          required void Function(Object error) onFailedToLoad,
+        }) async {},
+        appOpenLoaderOverride: ({
+          required String adUnitId,
+          required void Function(TestableFullScreenAd ad) onLoaded,
+          required void Function(Object error) onFailedToLoad,
+        }) async {},
+      );
+
+      await adService.initialize();
+      expect(adService.lastAdapterStatuses.length, 3);
+      expect(logs.length, 3);
+      expect(
+        logs.any(
+          (String m) =>
+              m.contains('FacebookMediationAdapter') && m.contains('state=ready'),
+        ),
+        isTrue,
+      );
+      expect(
+        logs.any(
+          (String m) =>
+              m.contains('UnityMediationAdapter') && m.contains('state=notReady'),
+        ),
+        isTrue,
+      );
+
+      // 2. Release mode (debugModeOverride: false) -> suppresses adapter status logs
+      adService.resetForTesting();
+      logs.clear();
+      adService.configureForTesting(
+        platformSupportedOverride: true,
+        debugModeOverride: false,
+        debugLogOverride: logs.add,
+        mobileAdsStatusInitializerOverride: () async => mockStatus,
+        interstitialLoaderOverride: ({
+          required String adUnitId,
+          required void Function(TestableFullScreenAd ad) onLoaded,
+          required void Function(Object error) onFailedToLoad,
+        }) async {},
+        appOpenLoaderOverride: ({
+          required String adUnitId,
+          required void Function(TestableFullScreenAd ad) onLoaded,
+          required void Function(Object error) onFailedToLoad,
+        }) async {},
+      );
+
+      await adService.initialize();
+      expect(adService.lastAdapterStatuses.length, 3);
+      expect(logs, isEmpty);
+    });
+
+    testWidgets('scheduleInitializePostFrame initializes asynchronously after first frame without blocking', (WidgetTester tester) async {
+      bool initStarted = false;
+      adService.configureForTesting(
+        platformSupportedOverride: true,
+        debugModeOverride: false,
+        mobileAdsStatusInitializerOverride: () async {
+          initStarted = true;
+          return InitializationStatus(<String, AdapterStatus>{});
+        },
+        interstitialLoaderOverride: ({
+          required String adUnitId,
+          required void Function(TestableFullScreenAd ad) onLoaded,
+          required void Function(Object error) onFailedToLoad,
+        }) async {},
+        appOpenLoaderOverride: ({
+          required String adUnitId,
+          required void Function(TestableFullScreenAd ad) onLoaded,
+          required void Function(Object error) onFailedToLoad,
+        }) async {},
+      );
+
+      adService.scheduleInitializePostFrame();
+      // Must NOT run synchronously before the post-frame callback fires
+      expect(initStarted, isFalse);
+
+      await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+      await tester.pump();
+
+      expect(initStarted, isTrue);
     });
   });
 }

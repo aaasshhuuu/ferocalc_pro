@@ -102,6 +102,17 @@ enum VerifiedCustomerType {
     }
   }
 
+  String get apiValue {
+    switch (this) {
+      case VerifiedCustomerType.regular:              return 'REGULAR';
+      case VerifiedCustomerType.seniorCitizen:        return 'SENIOR_CITIZEN';
+      case VerifiedCustomerType.superSeniorCitizen:   return 'SUPER_SENIOR_CITIZEN';
+      case VerifiedCustomerType.staff:                return 'STAFF';
+      case VerifiedCustomerType.nre:                  return 'NRE';
+      case VerifiedCustomerType.nro:                  return 'NRO';
+    }
+  }
+
   String get displayLabel {
     switch (this) {
       case VerifiedCustomerType.regular:              return 'Regular';
@@ -129,6 +140,16 @@ enum CompoundingFrequency {
       case 'ANNUALLY':    return CompoundingFrequency.annually;
       case 'AT_MATURITY': return CompoundingFrequency.atMaturity;
       default:            return CompoundingFrequency.quarterly;
+    }
+  }
+
+  String get apiValue {
+    switch (this) {
+      case CompoundingFrequency.monthly:    return 'MONTHLY';
+      case CompoundingFrequency.quarterly:  return 'QUARTERLY';
+      case CompoundingFrequency.halfYearly: return 'HALF_YEARLY';
+      case CompoundingFrequency.annually:   return 'ANNUALLY';
+      case CompoundingFrequency.atMaturity: return 'AT_MATURITY';
     }
   }
 
@@ -253,6 +274,7 @@ class VerifiedFdRate {
     this.effectiveUntil,
     this.sourceUrl,
     this.verifiedAt,
+    this.updatedAt,
     this.reviewNotes,
     this.rateCategory = RateCategory.standard,
     this.schemeName,
@@ -291,6 +313,11 @@ class VerifiedFdRate {
       sourceUrl:            json['source_url']?.toString(),
       verifiedAt:           json['verified_at'] != null
                               ? DateTime.tryParse(json['verified_at'].toString())
+                              : (json['last_verified_at'] != null
+                                  ? DateTime.tryParse(json['last_verified_at'].toString())
+                                  : null),
+      updatedAt:            json['updated_at'] != null
+                              ? DateTime.tryParse(json['updated_at'].toString())
                               : null,
       reviewNotes:          json['review_notes']?.toString(),
       // Migration 007: default to standard when field is absent (old API compat)
@@ -335,6 +362,7 @@ class VerifiedFdRate {
   final DateTime? effectiveUntil;
   final String? sourceUrl;
   final DateTime? verifiedAt;
+  final DateTime? updatedAt;
   final String? reviewNotes;
   // ── Migration 007 fields ──────────────────────────────────────────────
   /// Rate category: STANDARD card-rate slab or SPECIAL_SCHEME promotion.
@@ -366,18 +394,19 @@ class VerifiedFdRate {
     'bank_name':             bankName,
     'bank_short_name':       bankShortName,
     'bank_source_domain':    bankSourceDomain,
-    'customer_type':         customerType.name.toUpperCase(),
+    'customer_type':         customerType.apiValue,
     'min_tenure_days':       minTenureDays,
     'max_tenure_days':       maxTenureDays,
     'min_deposit':           minDeposit,
     'max_deposit':           maxDeposit,
     'interest_rate':         interestRate,
     'is_callable':           isCallable,
-    'compounding_frequency': compoundingFrequency.name.toUpperCase(),
+    'compounding_frequency': compoundingFrequency.apiValue,
     'effective_from':        effectiveFrom.toIso8601String(),
     'effective_until':       effectiveUntil?.toIso8601String(),
     'source_url':            sourceUrl,
     'verified_at':           verifiedAt?.toIso8601String(),
+    if (updatedAt != null) 'updated_at': updatedAt?.toIso8601String(),
     'review_notes':          reviewNotes,
     // Migration 007
     'rate_category':         rateCategory.apiValue,
@@ -655,7 +684,7 @@ class VerifiedFdRate {
       customerType: mappedCustomerType,
       minTenureDays: minTenureDays ?? 0,
       maxTenureDays: maxTenureDays ?? 0,
-      minDeposit: minDeposit,
+      minDeposit: minDeposit > 0 ? minDeposit : null,
       maxDeposit: maxDeposit,
       interestRate: interestRate,
       productType: isCallable ? FdProductType.callable : FdProductType.nonCallable,
@@ -663,6 +692,7 @@ class VerifiedFdRate {
       effectiveUntil: effectiveUntil,
       verificationStatus: VerificationStatus.verified,
       verifiedAt: verifiedAt,
+      updatedAt: updatedAt,
       sourceUrl: sourceUrl,
       sourceName: bankSourceDomain != null && bankSourceDomain!.isNotEmpty
           ? 'Official $bankSourceDomain'
@@ -671,6 +701,7 @@ class VerifiedFdRate {
       rateCategory: rateCategory.apiValue,
       schemeName: schemeName,
       qualificationNotes: reviewNotes,
+      compoundingLabel: compoundingFrequency.displayLabel,
     );
   }
 

@@ -2,6 +2,7 @@ import 'package:get_it/get_it.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/security/secure_storage.dart';
+import 'core/services/affiliate_link_config.dart';
 import 'core/services/financial_literacy_translation_service.dart';
 import 'features/admin/data/services/admin_api_service.dart';
 import 'features/admin/data/services/admin_auth_service.dart';
@@ -36,6 +37,10 @@ Future<void> init() async {
 
   // Security & Storage
   sl.registerLazySingleton(() => SecureStorage());
+
+  // Affiliate / Official Bank Link Config
+  await AffiliateLinkConfig.instance.loadCachedOverrides(sharedPreferences);
+  sl.registerLazySingleton(() => AffiliateLinkConfig.instance);
 
   // Admin Services
   final adminAuthService = AdminAuthService(secureStorage: sl());

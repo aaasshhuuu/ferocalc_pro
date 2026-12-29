@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../core/utils/calculator_share_helper.dart';
+import '../../../../core/utils/indian_number_input_formatter.dart';
 import '../../../../core/utils/responsive.dart';
 
 class DividendYieldCalculatorScreen extends StatefulWidget {
@@ -37,8 +38,8 @@ class _DividendYieldCalculatorScreenState extends State<DividendYieldCalculatorS
     super.initState();
     _calculateYield();
   }  void _calculateYield() {
-    final double price = double.tryParse(_priceCtrl.text) ?? 500;
-    final double divPerShare = double.tryParse(_divCtrl.text) ?? 20;
+    final double price = IndianNumberInputFormatter.tryParse(_priceCtrl.text) ?? 500;
+    final double divPerShare = IndianNumberInputFormatter.tryParse(_divCtrl.text) ?? 20;
     final double shares = double.tryParse(_sharesCtrl.text) ?? 100;
     final double growth = double.tryParse(_growthCtrl.text) ?? 5;
     final int years = int.tryParse(_yearsCtrl.text) ?? 10;
@@ -138,9 +139,9 @@ class _DividendYieldCalculatorScreenState extends State<DividendYieldCalculatorS
                 children: [
                   Row(
                     children: [
-                      Expanded(child: _buildTextField('Share Price (₹)', _priceCtrl)),
+                      Expanded(child: _buildTextField('Share Price (₹)', _priceCtrl, isCurrency: true)),
                       const SizedBox(width: 16),
-                      Expanded(child: _buildTextField('Dividend/Share (₹)', _divCtrl)),
+                      Expanded(child: _buildTextField('Dividend/Share (₹)', _divCtrl, isCurrency: true)),
                     ],
                   ),
                   const SizedBox(height: 16),
@@ -183,7 +184,11 @@ class _DividendYieldCalculatorScreenState extends State<DividendYieldCalculatorS
     );
   }
 
-  Widget _buildTextField(String label, TextEditingController controller) {
+  Widget _buildTextField(
+    String label,
+    TextEditingController controller, {
+    bool isCurrency = false,
+  }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -192,6 +197,9 @@ class _DividendYieldCalculatorScreenState extends State<DividendYieldCalculatorS
         TextField(
           controller: controller,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: isCurrency
+              ? [IndianNumberInputFormatter(allowDecimals: true)]
+              : null,
           decoration: InputDecoration(
             filled: true,
             fillColor: Theme.of(context).cardColor,

@@ -189,16 +189,34 @@ void main() {
       expect(result, equals(RateFreshness.verifiedRecently));
     });
 
-    test('Older data (8-30 days)', () {
+    test('Within 45 days remains verifiedRecently (never Older data)', () {
       final fifteenDaysAgo = DateTime.now().subtract(const Duration(days: 15));
-      final result = RateFreshnessService.getFreshness(fifteenDaysAgo);
-      expect(result, equals(RateFreshness.olderData));
+      final fortyFiveDaysAgo = DateTime.now().subtract(const Duration(days: 45));
+      expect(
+        RateFreshnessService.getFreshness(fifteenDaysAgo),
+        equals(RateFreshness.verifiedRecently),
+      );
+      expect(
+        RateFreshnessService.getFreshness(fortyFiveDaysAgo),
+        equals(RateFreshness.verifiedRecently),
+      );
     });
 
-    test('Verification required (30+ days)', () {
+    test('Older than 45 days returns neutral Verify latest rate with bank', () {
+      final fortySixDaysAgo = DateTime.now().subtract(const Duration(days: 46));
+      final result46 = RateFreshnessService.getFreshness(fortySixDaysAgo);
+      expect(result46, equals(RateFreshness.olderData));
+      expect(result46.label, equals('Verify latest rate with bank'));
+
       final sixtyDaysAgo = DateTime.now().subtract(const Duration(days: 60));
-      final result = RateFreshnessService.getFreshness(sixtyDaysAgo);
-      expect(result, equals(RateFreshness.verificationRequired));
+      final result60 = RateFreshnessService.getFreshness(sixtyDaysAgo);
+      expect(result60, equals(RateFreshness.olderData));
+      expect(result60.label, equals('Verify latest rate with bank'));
+
+      final seventyDaysAgo = DateTime.now().subtract(const Duration(days: 70));
+      final result70 = RateFreshnessService.getFreshness(seventyDaysAgo);
+      expect(result70, equals(RateFreshness.verificationRequired));
+      expect(result70.label, equals('Verify latest rate with bank'));
     });
 
     test('Pending review rate', () {

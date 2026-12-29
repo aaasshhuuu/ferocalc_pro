@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
+import '../../../../core/utils/indian_number_input_formatter.dart';
 import '../../domain/models/financial_profile.dart';
 
 /// Interactive modal sheet to configure or edit the local Cash Flow Profile.
@@ -57,24 +57,34 @@ class _CashFlowPlannerSheetState extends State<CashFlowPlannerSheet> {
     super.initState();
     final p = widget.initialProfile;
     _incomeController = TextEditingController(
-      text: p.monthlyIncome > 0 ? p.monthlyIncome.toStringAsFixed(0) : '',
+      text: p.monthlyIncome > 0
+          ? IndianNumberInputFormatter.format(p.monthlyIncome)
+          : '',
     );
     _essentialController = TextEditingController(
-      text: p.essentialExpenses > 0 ? p.essentialExpenses.toStringAsFixed(0) : '',
+      text: p.essentialExpenses > 0
+          ? IndianNumberInputFormatter.format(p.essentialExpenses)
+          : '',
     );
     _discretionaryController = TextEditingController(
       text: p.discretionaryExpenses > 0
-          ? p.discretionaryExpenses.toStringAsFixed(0)
+          ? IndianNumberInputFormatter.format(p.discretionaryExpenses)
           : '',
     );
     _emiController = TextEditingController(
-      text: p.monthlyEmi > 0 ? p.monthlyEmi.toStringAsFixed(0) : '',
+      text: p.monthlyEmi > 0
+          ? IndianNumberInputFormatter.format(p.monthlyEmi)
+          : '',
     );
     _savingsController = TextEditingController(
-      text: p.declaredSavings > 0 ? p.declaredSavings.toStringAsFixed(0) : '',
+      text: p.declaredSavings > 0
+          ? IndianNumberInputFormatter.format(p.declaredSavings)
+          : '',
     );
     _emergencyController = TextEditingController(
-      text: p.emergencySavings > 0 ? p.emergencySavings.toStringAsFixed(0) : '',
+      text: p.emergencySavings > 0
+          ? IndianNumberInputFormatter.format(p.emergencySavings)
+          : '',
     );
     _emergencyTargetMonths = p.emergencyTargetMonths;
   }
@@ -443,8 +453,10 @@ class _CashFlowPlannerSheetState extends State<CashFlowPlannerSheet> {
       controller: controller,
       keyboardType: const TextInputType.numberWithOptions(decimal: false),
       inputFormatters: [
-        FilteringTextInputFormatter.digitsOnly,
-        LengthLimitingTextInputFormatter(11), // up to ₹999 Crores
+        IndianNumberInputFormatter(
+          allowDecimals: false,
+          maxIntegerDigits: 11, // up to ₹999 Crores
+        ),
       ],
       validator: (val) {
         if (val == null || val.trim().isEmpty) return null; // optional fields
