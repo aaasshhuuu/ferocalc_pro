@@ -5,10 +5,16 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/data/financial_management_data.dart';
+import '../../../../core/models/bank.dart';
 import '../../../../core/models/financial_management_topic.dart';
+import '../../../../core/models/verified_fd_rate.dart';
+import '../../../../core/services/rate_display_config.dart';
+import '../../../../core/services/verified_rate_service.dart';
 import '../../../../core/utils/responsive.dart';
 import '../../../../core/widgets/custom_app_bar.dart';
-import '../../../../core/widgets/glassmorphic_card.dart';
+import '../../../compare/presentation/screens/compare_screen.dart';
+import '../../domain/models/fd_market_snapshot.dart';
+import '../widgets/fd_market_snapshot_section.dart';
 
 
 class InsightsScreen extends StatefulWidget {
@@ -75,7 +81,9 @@ class _InsightsScreenState extends State<InsightsScreen> {
 
   late String _currentTip;
   late Timer _timer;
-  
+  FdMarketSnapshot? _fdSnapshot;
+  bool _isSnapshotLoading = false;
+
   @override
   void initState() {
     super.initState();
@@ -87,6 +95,85 @@ class _InsightsScreenState extends State<InsightsScreen> {
         });
       }
     });
+    _initFdMarketSnapshot();
+  }
+
+  void _initFdMarketSnapshot() {
+    if (!RateDisplayConfig.isLiveRateDisplayEnabled) {
+      return;
+    }
+    final cached = VerifiedRateService.getCachedSnapshotSync();
+    if (cached != null) {
+      _fdSnapshot = FdMarketSnapshot.fromDataset(
+        banks: cached.banks,
+        rates: cached.rates,
+      );
+    }
+    _isSnapshotLoading = _fdSnapshot == null;
+    unawaited(_refreshFdMarketSnapshot());
+  }
+
+  Future<void> _refreshFdMarketSnapshot() async {
+    try {
+      if (_fdSnapshot == null) {
+        final persisted = await VerifiedRateService.loadCachedSnapshot();
+        if (persisted != null && mounted) {
+          final cachedSnapshot = FdMarketSnapshot.fromDataset(
+            banks: persisted.banks,
+            rates: persisted.rates,
+          );
+          if (cachedSnapshot != null) {
+            setState(() {
+              _fdSnapshot = cachedSnapshot;
+              _isSnapshotLoading = false;
+            });
+          }
+        }
+      }
+
+      final results = await Future.wait<dynamic>([
+        VerifiedRateService.fetchBanks(),
+        VerifiedRateService.fetchAll(isCallable: null),
+      ]);
+      final banks = results[0] as List<Bank>;
+      final ratesResponse = results[1] as VerifiedRatesResponse;
+
+      if (!mounted) return;
+
+      if (!ratesResponse.hasError) {
+        final freshSnapshot = FdMarketSnapshot.fromDataset(
+          banks: banks,
+          rates: ratesResponse.rates,
+        );
+        setState(() {
+          _fdSnapshot = freshSnapshot;
+          _isSnapshotLoading = false;
+        });
+      } else {
+        setState(() {
+          _isSnapshotLoading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _isSnapshotLoading = false;
+        });
+      }
+    }
+  }
+
+  void _navigateToCompare() {
+    final router = GoRouter.maybeOf(context);
+    if (router != null) {
+      router.go('/compare?source=verified');
+    } else {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => const CompareScreen(initialSource: 'verified'),
+        ),
+      );
+    }
   }
 
   @override
@@ -185,31 +272,12 @@ class _InsightsScreenState extends State<InsightsScreen> {
             _buildDailyTipCard(gold).animate().fade(),
             const SizedBox(height: 24),
 
-            // Market Data Section
-            Text('Market Overview', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: textColor)),
-            const SizedBox(height: 12),
-            GlassmorphicCard(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  children: [
-                    Icon(Icons.signal_wifi_off, size: 48, color: isDark ? Colors.white38 : Colors.black38),
-                    const SizedBox(height: 16),
-                    Text(
-                      'Market Data Unavailable',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: textColor),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Live market data requires a verified data provider. This feature will be available when a market-data source is configured.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 13, color: isDark ? Colors.white54 : Colors.black54),
-                    ),
-                  ],
-                ),
-              ),
+            // FD Market Snapshot Section (powered by verified FD rate dataset)
+            FdMarketSnapshotSection(
+              snapshot: _fdSnapshot,
+              isLoading: _isSnapshotLoading,
+              onTapCompare: _navigateToCompare,
             ),
-            const SizedBox(height: 24),
 
             // Financial Literacy Hub Entry Section
             Text('Financial Literacy', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: textColor))

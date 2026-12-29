@@ -102,6 +102,17 @@ enum VerifiedCustomerType {
     }
   }
 
+  String get apiValue {
+    switch (this) {
+      case VerifiedCustomerType.regular:              return 'REGULAR';
+      case VerifiedCustomerType.seniorCitizen:        return 'SENIOR_CITIZEN';
+      case VerifiedCustomerType.superSeniorCitizen:   return 'SUPER_SENIOR_CITIZEN';
+      case VerifiedCustomerType.staff:                return 'STAFF';
+      case VerifiedCustomerType.nre:                  return 'NRE';
+      case VerifiedCustomerType.nro:                  return 'NRO';
+    }
+  }
+
   String get displayLabel {
     switch (this) {
       case VerifiedCustomerType.regular:              return 'Regular';
@@ -129,6 +140,16 @@ enum CompoundingFrequency {
       case 'ANNUALLY':    return CompoundingFrequency.annually;
       case 'AT_MATURITY': return CompoundingFrequency.atMaturity;
       default:            return CompoundingFrequency.quarterly;
+    }
+  }
+
+  String get apiValue {
+    switch (this) {
+      case CompoundingFrequency.monthly:    return 'MONTHLY';
+      case CompoundingFrequency.quarterly:  return 'QUARTERLY';
+      case CompoundingFrequency.halfYearly: return 'HALF_YEARLY';
+      case CompoundingFrequency.annually:   return 'ANNUALLY';
+      case CompoundingFrequency.atMaturity: return 'AT_MATURITY';
     }
   }
 
@@ -373,14 +394,14 @@ class VerifiedFdRate {
     'bank_name':             bankName,
     'bank_short_name':       bankShortName,
     'bank_source_domain':    bankSourceDomain,
-    'customer_type':         customerType.name.toUpperCase(),
+    'customer_type':         customerType.apiValue,
     'min_tenure_days':       minTenureDays,
     'max_tenure_days':       maxTenureDays,
     'min_deposit':           minDeposit,
     'max_deposit':           maxDeposit,
     'interest_rate':         interestRate,
     'is_callable':           isCallable,
-    'compounding_frequency': compoundingFrequency.name.toUpperCase(),
+    'compounding_frequency': compoundingFrequency.apiValue,
     'effective_from':        effectiveFrom.toIso8601String(),
     'effective_until':       effectiveUntil?.toIso8601String(),
     'source_url':            sourceUrl,

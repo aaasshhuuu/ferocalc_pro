@@ -3,14 +3,23 @@ import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/data_trust_models.dart';
 import '../models/fd_rate.dart';
+import '../services/affiliate_link_config.dart';
 import '../services/rate_freshness_service.dart';
 import '../services/verified_rate_service.dart';
 import '../utils/date_formatter.dart';
+import 'fd_apply_cta_button.dart';
 
 /// Shows a bottom sheet explaining the verification status of a rate.
 /// Tappable from any VerificationBadge.
 class VerificationDetailSheet {
-  static void show(BuildContext context, FdRate rate, {String? bankName}) {
+  static void show(
+    BuildContext context,
+    FdRate rate, {
+    String? bankName,
+    String? bankCode,
+    String? fallbackWebsiteUrl,
+    String? tenureDescription,
+  }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     showModalBottomSheet<void>(
@@ -20,7 +29,13 @@ class VerificationDetailSheet {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (ctx) => _VerificationDetailSheetContent(rate: rate, bankName: bankName),
+      builder: (ctx) => _VerificationDetailSheetContent(
+        rate: rate,
+        bankName: bankName,
+        bankCode: bankCode,
+        fallbackWebsiteUrl: fallbackWebsiteUrl,
+        tenureDescription: tenureDescription,
+      ),
     );
   }
 }
@@ -30,10 +45,16 @@ class _VerificationDetailSheetContent extends StatefulWidget {
     Key? key,
     required this.rate,
     this.bankName,
+    this.bankCode,
+    this.fallbackWebsiteUrl,
+    this.tenureDescription,
   }) : super(key: key);
 
   final FdRate rate;
   final String? bankName;
+  final String? bankCode;
+  final String? fallbackWebsiteUrl;
+  final String? tenureDescription;
 
   @override
   State<_VerificationDetailSheetContent> createState() => _VerificationDetailSheetContentState();
@@ -103,6 +124,13 @@ class _VerificationDetailSheetContentState extends State<_VerificationDetailShee
     const gold = Color(0xFFC9A96E);
     final freshness = RateFreshnessService.getRateFreshness(widget.rate);
     final isVerified = widget.rate.verificationStatus == VerificationStatus.verified;
+    final AffiliateLinkEntry? fdActionLink =
+        AffiliateLinkConfig.instance.resolveOrNull(
+      bankCode: widget.bankCode ?? widget.rate.bankId,
+      bankName: widget.bankName,
+      officialFdUrl: widget.rate.sourceUrl,
+      fallbackWebsiteUrl: widget.fallbackWebsiteUrl,
+    );
 
     return Padding(
       padding: EdgeInsets.only(
@@ -233,7 +261,15 @@ class _VerificationDetailSheetContentState extends State<_VerificationDetailShee
               gold,
             ),
             const SizedBox(height: 12),
-            _buildRow(context, 'Tenure', widget.rate.tenureDescription, null),
+            _buildRow(
+              context,
+              'Tenure',
+              (widget.tenureDescription != null &&
+                      widget.tenureDescription!.trim().isNotEmpty)
+                  ? widget.tenureDescription!.trim()
+                  : widget.rate.tenureDescription,
+              null,
+            ),
             const SizedBox(height: 12),
             _buildRow(context, 'Customer Type', _customerTypeLabel(widget.rate.customerType), null),
             const SizedBox(height: 12),
@@ -269,7 +305,12 @@ class _VerificationDetailSheetContentState extends State<_VerificationDetailShee
                         child: CircularProgressIndicator(strokeWidth: 2, color: gold),
                       ),
                       SizedBox(width: 8),
-                      Text('Checking historical revisions...', style: TextStyle(fontSize: 11.5, color: Colors.white54)),
+                      Expanded(
+                        child: Text(
+                          'Checking historical revisions...',
+                          style: TextStyle(fontSize: 11.5, color: Colors.white54),
+                        ),
+                      ),
                     ],
                   ),
                 )
@@ -358,6 +399,11 @@ class _VerificationDetailSheetContentState extends State<_VerificationDetailShee
             ),
             const SizedBox(height: 14),
 
+            if (fdActionLink != null) ...[
+              FdApplyCtaButton(entry: fdActionLink),
+              const SizedBox(height: 10),
+            ],
+
             // Open Data Trust Center Button
             SizedBox(
               width: double.infinity,
@@ -390,13 +436,16 @@ class _VerificationDetailSheetContentState extends State<_VerificationDetailShee
           const SizedBox(width: 8),
         ],
         Text(label, style: TextStyle(fontSize: 13, color: isDark ? Colors.white54 : Colors.black54)),
-        const Spacer(),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: valueColor ?? (isDark ? Colors.white : Colors.black87),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: valueColor ?? (isDark ? Colors.white : Colors.black87),
+            ),
           ),
         ),
       ],
@@ -461,27 +510,35 @@ class _VerificationDetailSheetContentState extends State<_VerificationDetailShee
         Icon(Icons.link, size: 16, color: isDark ? Colors.white54 : Colors.black54),
         const SizedBox(width: 8),
         Text('Source', style: TextStyle(fontSize: 13, color: isDark ? Colors.white54 : Colors.black54)),
-        const Spacer(),
-        GestureDetector(
-          onTap: () async {
-            final url = rate.sourceUrl;
-            if (url != null && url.isNotEmpty) {
-              final uri = Uri.tryParse(url);
-              if (uri != null && await canLaunchUrl(uri)) {
-                await launchUrl(uri, mode: LaunchMode.externalApplication);
-              }
-            }
-          },
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                sourceLabel,
-                style: const TextStyle(fontSize: 12, color: gold, fontWeight: FontWeight.w600),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: GestureDetector(
+              onTap: () async {
+                final url = rate.sourceUrl;
+                if (url != null && url.isNotEmpty) {
+                  final uri = Uri.tryParse(url);
+                  if (uri != null && await canLaunchUrl(uri)) {
+                    await launchUrl(uri, mode: LaunchMode.externalApplication);
+                  }
+                }
+              },
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      sourceLabel,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12, color: gold, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  const Icon(Icons.open_in_new, size: 12, color: gold),
+                ],
               ),
-              const SizedBox(width: 4),
-              const Icon(Icons.open_in_new, size: 12, color: gold),
-            ],
+            ),
           ),
         ),
       ],

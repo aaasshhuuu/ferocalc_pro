@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app.dart';
 import 'core/services/ad_service.dart';
+import 'core/services/affiliate_link_config.dart';
 import 'features/auth/presentation/bloc/auth_bloc.dart';
 import 'features/auth/presentation/bloc/auth_event.dart';
 import 'features/favorites/presentation/bloc/favorite_banks_bloc.dart';
@@ -15,7 +19,6 @@ import 'injection_container.dart' as di;
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   usePathUrlStrategy();
-  await AdService.instance.initialize();
 
   // Global Flutter error handling (M3)
   FlutterError.onError = (FlutterErrorDetails details) {
@@ -97,4 +100,13 @@ void main() async {
       child: const FinCalcProApp(),
     ),
   );
+
+  AdService.instance.scheduleInitializePostFrame();
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    unawaited(
+      AffiliateLinkConfig.instance.refreshFromRemote(
+        preferences: di.sl<SharedPreferences>(),
+      ),
+    );
+  });
 }

@@ -13,6 +13,7 @@ const adminStagedRouter   = require('./routes/admin_staged_candidates');
 const { adminAttestationRouter } = require('./routes/admin_baseline_attestations');
 const { cronRouter }      = require('./routes/cron_pipeline');
 const notificationsRouter = require('./routes/notifications');
+const configRouter        = require('./routes/config');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -77,6 +78,9 @@ app.use('/api/v1/verified-rates', publicRateLimit, verifiedRatesRouter);
 // Consumer Notifications & Personalization (Phase 5.0.6)
 app.use('/api/notifications', publicRateLimit, notificationsRouter);
 app.use('/api/v1/notifications', publicRateLimit, notificationsRouter);
+// Public Runtime Configuration (affiliate / official FD link overrides)
+app.use('/api/config', publicRateLimit, configRouter);
+app.use('/api/v1/config', publicRateLimit, configRouter);
 // Admin — requires Supabase JWT with ferocalc_role == ADMIN/REVIEWER, rate-limited
 app.use('/api/admin', adminRateLimit, adminRatesRouter);
 app.use('/api/admin', adminRateLimit, adminStagedRouter);

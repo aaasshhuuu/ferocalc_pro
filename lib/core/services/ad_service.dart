@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 typedef AdShowCallback = void Function({
@@ -143,11 +144,19 @@ class AdService {
   // Testing hooks
   DateTime Function() _clock = DateTime.now;
   Future<void> Function()? _mobileAdsInitializerOverride;
+  Future<InitializationStatus> Function()? _mobileAdsStatusInitializerOverride;
+  void Function(String message)? _debugLogOverride;
+  bool? _debugModeOverride;
+  Map<String, AdapterStatus> _lastAdapterStatuses =
+      const <String, AdapterStatus>{};
   FullScreenAdLoader? _interstitialLoaderOverride;
   FullScreenAdLoader? _appOpenLoaderOverride;
 
   bool get isShowingFullScreenAd => _isShowingFullScreenAd;
   DateTime? get lastFullScreenAdShownAt => _lastFullScreenAdShownAt;
+
+  @visibleForTesting
+  Map<String, AdapterStatus> get lastAdapterStatuses => _lastAdapterStatuses;
 
   @visibleForTesting
   int get highIntentActionCount => _highIntentActionCount;
@@ -177,12 +186,18 @@ class AdService {
     DateTime Function()? clock,
     bool? platformSupportedOverride,
     Future<void> Function()? mobileAdsInitializerOverride,
+    Future<InitializationStatus> Function()? mobileAdsStatusInitializerOverride,
+    void Function(String message)? debugLogOverride,
+    bool? debugModeOverride,
     FullScreenAdLoader? interstitialLoaderOverride,
     FullScreenAdLoader? appOpenLoaderOverride,
   }) {
     _clock = clock ?? DateTime.now;
     debugPlatformSupportedOverride = platformSupportedOverride;
     _mobileAdsInitializerOverride = mobileAdsInitializerOverride;
+    _mobileAdsStatusInitializerOverride = mobileAdsStatusInitializerOverride;
+    _debugLogOverride = debugLogOverride;
+    _debugModeOverride = debugModeOverride;
     _interstitialLoaderOverride = interstitialLoaderOverride;
     _appOpenLoaderOverride = appOpenLoaderOverride;
   }
@@ -212,11 +227,58 @@ class AdService {
 
     _clock = DateTime.now;
     _mobileAdsInitializerOverride = null;
+    _mobileAdsStatusInitializerOverride = null;
+    _debugLogOverride = null;
+    _debugModeOverride = null;
+    _lastAdapterStatuses = const <String, AdapterStatus>{};
     _interstitialLoaderOverride = null;
     _appOpenLoaderOverride = null;
     debugReleaseModeOverride = null;
     debugPlatformSupportedOverride = null;
     testModeDisableAds = false;
+  }
+
+  void _logDebug(String message) {
+    final bool isDebug = _debugModeOverride ?? kDebugMode;
+    if (!isDebug) return;
+    if (_debugLogOverride != null) {
+      _debugLogOverride!(message);
+    } else {
+      debugPrint(message);
+    }
+  }
+
+  void _logAdapterStatuses(InitializationStatus status) {
+    _lastAdapterStatuses = Map<String, AdapterStatus>.unmodifiable(
+      status.adapterStatuses,
+    );
+    final bool isDebug = _debugModeOverride ?? kDebugMode;
+    if (!isDebug) {
+      return;
+    }
+    if (status.adapterStatuses.isEmpty) {
+      _logDebug('AdMob mediation initialized (0 adapter statuses reported).');
+      return;
+    }
+    for (final MapEntry<String, AdapterStatus> entry
+        in status.adapterStatuses.entries) {
+      final AdapterStatus adapter = entry.value;
+      _logDebug(
+        'AdMob adapter [${entry.key}] '
+        'state=${adapter.state.name} '
+        'latency=${adapter.latency.toStringAsFixed(3)}s '
+        'description="${adapter.description}"',
+      );
+    }
+  }
+
+  /// Schedules non-blocking post-frame Mobile Ads initialization so app startup
+  /// and first-frame rendering never wait on AdMob or mediation adapters.
+  void scheduleInitializePostFrame() {
+    if (!isAdsEnabled || _isInitialized) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(initialize());
+    });
   }
 
   /// Initializes the Mobile Ads SDK safely and starts background preloading
@@ -226,13 +288,19 @@ class AdService {
     _isInitialized = true;
 
     try {
-      if (_mobileAdsInitializerOverride != null) {
+      if (_mobileAdsStatusInitializerOverride != null) {
+        final InitializationStatus status =
+            await _mobileAdsStatusInitializerOverride!();
+        _logAdapterStatuses(status);
+      } else if (_mobileAdsInitializerOverride != null) {
         await _mobileAdsInitializerOverride!();
       } else {
-        await MobileAds.instance.initialize();
+        final InitializationStatus status =
+            await MobileAds.instance.initialize();
+        _logAdapterStatuses(status);
       }
     } catch (e) {
-      debugPrint('AdMob initialization failed (non-fatal): $e');
+      _logDebug('AdMob initialization failed (non-fatal): $e');
       _isInitialized = false;
       return;
     }

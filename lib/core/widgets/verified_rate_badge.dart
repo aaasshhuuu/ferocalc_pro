@@ -9,6 +9,7 @@
 
 import 'package:flutter/material.dart';
 import '../models/verified_fd_rate.dart';
+import 'verification_detail_sheet.dart';
 
 // ============================================================
 // VerifiedRateBadge
@@ -17,39 +18,112 @@ import '../models/verified_fd_rate.dart';
 
 class VerifiedRateBadge extends StatelessWidget {
 
-  const VerifiedRateBadge({super.key, this.showLabel = true});
+  const VerifiedRateBadge({
+    super.key,
+    this.showLabel = true,
+    this.rate,
+    this.bankName,
+    this.bankCode,
+    this.fallbackWebsiteUrl,
+    this.onTap,
+  });
+
   final bool showLabel;
+  final VerifiedFdRate? rate;
+  final String? bankName;
+  final String? bankCode;
+  final String? fallbackWebsiteUrl;
+  final VoidCallback? onTap;
+
+  /// Picks a representative verified slab (highest rate; ties prefer callable,
+  /// then regular customer tier) for inspection in [VerificationDetailSheet].
+  static VerifiedFdRate? pickRepresentativeRate(List<VerifiedFdRate> rates) {
+    if (rates.isEmpty) return null;
+    VerifiedFdRate best = rates.first;
+    for (final VerifiedFdRate candidate in rates.skip(1)) {
+      if (candidate.interestRate > best.interestRate) {
+        best = candidate;
+      } else if (candidate.interestRate == best.interestRate) {
+        if (candidate.isCallable && !best.isCallable) {
+          best = candidate;
+        } else if (candidate.isCallable == best.isCallable &&
+            candidate.customerType == VerifiedCustomerType.regular &&
+            best.customerType != VerifiedCustomerType.regular) {
+          best = candidate;
+        }
+      }
+    }
+    return best;
+  }
 
   @override
   Widget build(BuildContext context) {
+    final Widget badge = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: const Color(0xFF052E16),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFF16A34A), width: 1),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.verified_rounded, size: 12, color: Color(0xFF22C55E)),
+          if (showLabel) ...[
+            const SizedBox(width: 4),
+            const Text(
+              'Verified',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF22C55E),
+                letterSpacing: 0.3,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+
+    final VoidCallback? effectiveOnTap = onTap ??
+        (rate != null
+            ? () {
+                final String? resolvedName = bankName ??
+                    (rate!.bankName.isNotEmpty ? rate!.bankName : null);
+                final String? resolvedCode = bankCode ??
+                    (rate!.bankShortName.isNotEmpty
+                        ? rate!.bankShortName
+                        : null);
+                final String tenureDesc = rate!.tenureDescription.trim();
+                VerificationDetailSheet.show(
+                  context,
+                  rate!.toFdRate(),
+                  bankName: resolvedName,
+                  bankCode: resolvedCode,
+                  fallbackWebsiteUrl: fallbackWebsiteUrl,
+                  tenureDescription: tenureDesc.isNotEmpty ? tenureDesc : null,
+                );
+              }
+            : null);
+
+    if (effectiveOnTap != null) {
+      return Semantics(
+        button: true,
+        label: 'Verified official bank rate. Tap for verification details',
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: effectiveOnTap,
+            borderRadius: BorderRadius.circular(20),
+            child: badge,
+          ),
+        ),
+      );
+    }
+
     return Semantics(
       label: 'Verified official bank rate',
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-        decoration: BoxDecoration(
-          color: const Color(0xFF052E16),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: const Color(0xFF16A34A), width: 1),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.verified_rounded, size: 12, color: Color(0xFF22C55E)),
-            if (showLabel) ...[
-              const SizedBox(width: 4),
-              const Text(
-                'Verified',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF22C55E),
-                  letterSpacing: 0.3,
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
+      child: badge,
     );
   }
 }

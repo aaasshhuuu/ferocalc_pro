@@ -5,12 +5,14 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/models/bank.dart';
 import '../../../../core/models/discovery_models.dart';
 import '../../../../core/models/verified_fd_rate.dart';
+import '../../../../core/services/affiliate_link_config.dart';
 import '../../../../core/services/verified_rate_service.dart';
 import '../../../../core/utils/date_formatter.dart';
 import '../../../../core/utils/financial_math.dart' hide CompoundingFrequency;
 import '../../../../core/utils/indian_number_input_formatter.dart';
 import '../../../../core/utils/responsive.dart';
 import '../../../../core/widgets/custom_app_bar.dart';
+import '../../../../core/widgets/fd_apply_cta_button.dart';
 import '../../../../core/widgets/glassmorphic_card.dart';
 import 'advanced_fd_comparison_screen.dart';
 
@@ -916,6 +918,13 @@ class _SmartFdDiscoveryScreenState extends State<SmartFdDiscoveryScreen> {
       (b) => b.id == match.bankId,
       orElse: () => match.rate.toBank(),
     );
+    final AffiliateLinkEntry? fdActionLink =
+        AffiliateLinkConfig.instance.resolveOrNull(
+      bankCode: match.bankShortName,
+      bankName: match.bankName,
+      officialFdUrl: match.sourceUrl,
+      fallbackWebsiteUrl: bank.officialWebsite,
+    );
 
     return Semantics(
       container: true,
@@ -1182,8 +1191,10 @@ class _SmartFdDiscoveryScreenState extends State<SmartFdDiscoveryScreen> {
                   )
                 else
                   const SizedBox.shrink(),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     // Add to compare button / checkbox
                     InkWell(
@@ -1229,7 +1240,6 @@ class _SmartFdDiscoveryScreenState extends State<SmartFdDiscoveryScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
                     // Calculate Returns button
                     ElevatedButton.icon(
                       onPressed: () => _navigateToCalculator(match),
@@ -1249,6 +1259,10 @@ class _SmartFdDiscoveryScreenState extends State<SmartFdDiscoveryScreen> {
                 ),
               ],
             ),
+            if (fdActionLink != null) ...[
+              const SizedBox(height: 10),
+              FdApplyCtaButton(entry: fdActionLink, compact: true),
+            ],
           ],
         ),
       ),

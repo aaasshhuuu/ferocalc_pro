@@ -170,10 +170,11 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
 
-      // Verify Interest Rate Tracker is completely removed
+      // Verify Interest Rate Tracker and dead Market Data Unavailable card are removed
       expect(find.text('Interest Rate Tracker'), findsNothing);
       expect(find.text('RBI Repo Rate'), findsNothing);
       expect(find.text('SBI Base Rate'), findsNothing);
+      expect(find.text('Market Data Unavailable'), findsNothing);
 
       // Verify Financial Literacy entry card is present
       final literacyCardFinder = find.byKey(const ValueKey('financial_literacy_entry_card'));

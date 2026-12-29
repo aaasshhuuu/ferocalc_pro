@@ -1878,7 +1878,15 @@ class _CompareScreenState extends State<CompareScreen> {
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       if (hasSlabs)
-                        const VerifiedRateBadge()
+                        VerifiedRateBadge(
+                          key: ValueKey('verified_rate_badge_${bank.id}'),
+                          rate: VerifiedRateBadge.pickRepresentativeRate(
+                            summary.matchingSlabs,
+                          ),
+                          bankName: bank.name,
+                          bankCode: bank.shortName,
+                          fallbackWebsiteUrl: bank.officialWebsite,
+                        )
                       else
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),

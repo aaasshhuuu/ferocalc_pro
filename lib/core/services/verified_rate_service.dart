@@ -3,13 +3,24 @@
 /// Supabase credentials are NEVER used in Flutter Web or mobile apps.
 /// All Supabase access is proxied through the Node.js backend.
 
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
+import 'package:get_it/get_it.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
 import '../models/bank.dart';
 import '../models/data_trust_models.dart';
 import '../models/verified_fd_rate.dart';
 
 class VerifiedRateService {
   static const String defaultBaseUrl = 'https://backend-ten-livid-14.vercel.app/api';
+  static const String snapshotCacheKey = 'ferocalc_verified_rate_snapshot_v1';
+
+  static List<Bank> _cachedBanks = const [];
+  static List<VerifiedFdRate> _cachedRates = const [];
+  static bool _hasCachedDataset = false;
 
   static const String _envBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
@@ -55,7 +66,10 @@ class VerifiedRateService {
   }
 
   /// Sets custom Dio client for unit tests. Pass null to reset.
+  /// Also clears the in-memory and registered snapshot cache to keep tests isolated.
   static void setDioForTesting(Dio? dio) {
+    _clearInMemoryCache();
+    _clearRegisteredPrefsCacheSync();
     if (dio != null) {
       _dio = dio;
     } else {
@@ -63,6 +77,130 @@ class VerifiedRateService {
         connectTimeout: const Duration(seconds: 8),
         receiveTimeout: const Duration(seconds: 8),
       ),);
+    }
+  }
+
+  /// Clears cached verified banks and rates (both in memory and persisted).
+  static Future<void> clearCacheForTesting() async {
+    _clearInMemoryCache();
+    _clearRegisteredPrefsCacheSync();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(snapshotCacheKey);
+    } catch (_) {
+      // Safe fallback when Flutter binding or SharedPreferences is unavailable
+    }
+  }
+
+  static void _clearInMemoryCache() {
+    _cachedBanks = const [];
+    _cachedRates = const [];
+    _hasCachedDataset = false;
+  }
+
+  static void _clearRegisteredPrefsCacheSync() {
+    try {
+      if (GetIt.instance.isRegistered<SharedPreferences>()) {
+        unawaited(GetIt.instance<SharedPreferences>().remove(snapshotCacheKey));
+      }
+    } catch (_) {
+      // Safe no-op in tests without GetIt SharedPreferences registration
+    }
+  }
+
+  /// Whether an in-memory or registered persisted verified dataset is available.
+  static bool get hasCachedDataset =>
+      _hasCachedDataset && _cachedRates.isNotEmpty;
+
+  /// Synchronously returns the already-loaded (or SharedPreferences-cached)
+  /// verified banks and rates if available, or null otherwise.
+  static ({List<Bank> banks, List<VerifiedFdRate> rates})?
+      getCachedSnapshotSync() {
+    if (_hasCachedDataset && _cachedRates.isNotEmpty) {
+      return (banks: _cachedBanks, rates: _cachedRates);
+    }
+    try {
+      if (GetIt.instance.isRegistered<SharedPreferences>()) {
+        final raw =
+            GetIt.instance<SharedPreferences>().getString(snapshotCacheKey);
+        final decoded = _decodeSnapshotJson(raw);
+        if (decoded != null) {
+          _cachedBanks = decoded.banks;
+          _cachedRates = decoded.rates;
+          _hasCachedDataset = true;
+          return decoded;
+        }
+      }
+    } catch (_) {
+      // Ignore cache read errors
+    }
+    return null;
+  }
+
+  /// Loads cached verified banks and rates from memory or [SharedPreferences].
+  static Future<({List<Bank> banks, List<VerifiedFdRate> rates})?>
+      loadCachedSnapshot() async {
+    final syncSnapshot = getCachedSnapshotSync();
+    if (syncSnapshot != null) {
+      return syncSnapshot;
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final decoded = _decodeSnapshotJson(prefs.getString(snapshotCacheKey));
+      if (decoded != null) {
+        _cachedBanks = decoded.banks;
+        _cachedRates = decoded.rates;
+        _hasCachedDataset = true;
+        return decoded;
+      }
+    } catch (_) {
+      // Ignore cache read errors when binding or prefs are unavailable
+    }
+    return null;
+  }
+
+  static ({List<Bank> banks, List<VerifiedFdRate> rates})?
+      _decodeSnapshotJson(String? raw) {
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      final rawBanks = (map['banks'] as List<dynamic>?) ?? const [];
+      final rawRates = (map['rates'] as List<dynamic>?) ?? const [];
+      final banks = rawBanks
+          .whereType<Map<String, dynamic>>()
+          .map(Bank.fromJson)
+          .toList();
+      final rates = rawRates
+          .whereType<Map<String, dynamic>>()
+          .map(VerifiedFdRate.fromJson)
+          .toList();
+      if (rates.isEmpty) return null;
+      return (
+        banks: List<Bank>.unmodifiable(banks),
+        rates: List<VerifiedFdRate>.unmodifiable(rates),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> _persistSnapshotSafe() async {
+    if (!_hasCachedDataset || _cachedRates.isEmpty) return;
+    try {
+      final payload = jsonEncode({
+        'banks': _cachedBanks.map((b) => b.toJson()).toList(),
+        'rates': _cachedRates.map((r) => r.toJson()).toList(),
+        'cachedAt': DateTime.now().toIso8601String(),
+      });
+      if (GetIt.instance.isRegistered<SharedPreferences>()) {
+        await GetIt.instance<SharedPreferences>()
+            .setString(snapshotCacheKey, payload);
+      } else {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(snapshotCacheKey, payload);
+      }
+    } catch (_) {
+      // Persistence is best-effort and must never fail live fetches or unit tests
     }
   }
 
@@ -160,8 +298,24 @@ class VerifiedRateService {
         final data = response.data as Map<String, dynamic>;
         if (data['status'] == 'ok' || data['data'] is List) {
           final list = (data['data'] as List?) ?? [];
+          final rates = list
+              .map((j) => VerifiedFdRate.fromJson(j as Map<String, dynamic>))
+              .toList();
+          final isFullDatasetQuery = customerType == null &&
+              tenureDays == null &&
+              years == null &&
+              months == null &&
+              daysCal == null &&
+              depositAmount == null &&
+              bankId == null &&
+              isCallable == null;
+          if (isFullDatasetQuery && rates.isNotEmpty) {
+            _cachedRates = List<VerifiedFdRate>.unmodifiable(rates);
+            _hasCachedDataset = true;
+            unawaited(_persistSnapshotSafe());
+          }
           return VerifiedRatesResponse.success(
-            rates: list.map((j) => VerifiedFdRate.fromJson(j as Map<String, dynamic>)).toList(),
+            rates: rates,
             source: data['meta']?['source']?.toString() ?? 'verified',
             note: data['meta']?['note']?.toString(),
           );
@@ -231,7 +385,9 @@ class VerifiedRateService {
         if (data['status'] == 'ok' || data['data'] is List) {
           final list = (data['data'] as List?) ?? [];
           return VerifiedRatesResponse.success(
-            rates: list.map((j) => VerifiedFdRate.fromJson(j as Map<String, dynamic>)).toList(),
+            rates: list
+                .map((j) => VerifiedFdRate.fromJson(j as Map<String, dynamic>))
+                .toList(),
             source: data['meta']?['source']?.toString() ?? 'verified',
             note: data['meta']?['note']?.toString(),
           );
@@ -393,7 +549,7 @@ class VerifiedRateService {
       if (response.statusCode == 200) {
         final data = response.data as Map<String, dynamic>;
         final list = (data['data'] as List?) ?? [];
-        return list.map((j) {
+        final banks = list.map((j) {
           final map = j as Map<String, dynamic>;
           return Bank(
             id: map['id']?.toString() ?? '',
@@ -404,6 +560,13 @@ class VerifiedRateService {
             officialWebsite: map['official_website']?.toString(),
           );
         }).toList();
+        if (banks.isNotEmpty) {
+          _cachedBanks = List<Bank>.unmodifiable(banks);
+          if (_hasCachedDataset && _cachedRates.isNotEmpty) {
+            unawaited(_persistSnapshotSafe());
+          }
+        }
+        return banks;
       }
       return [];
     } catch (_) {
